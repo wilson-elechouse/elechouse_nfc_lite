@@ -144,7 +144,7 @@ void NfcLite::advance() {
       const uint8_t tx = typeV ? 0x82 : noCrc ? 0 : 0x80;
       const uint8_t rx = (f.op == Op::Write || f.op == Op::Halt) ? 0 : tx;
       // Counts of 302 us. EEPROM programming requires a longer response window.
-      const uint8_t ticks = typeV ? (f.data[1] == 0x21 ? 80 : 32)
+      const uint8_t ticks = typeV ? (f.data[1] == 0x01 ? 32 : 100)
                                  : (f.op == Op::Write ? 32 : 16);
       const uint8_t regs[] = {Cmd,Control,Tx,Rx,ReloadL,Framing,Irq,FifoLevel};
       const uint8_t vals[] = {0,0x90,tx,rx,ticks,f.framing,0x7F,0x80};

@@ -56,7 +56,7 @@ python tools/s50_bench.py $port verify $save
 
 将上面的 `$sketch` 改为 `examples/VerifyLoop` 后重新编译上传。115200 串口发送小写 `w`，观察每轮 `compare=1 restored=1`，发送 `s` 停止并检查 `read only`。上电时默认只读。需要重新比对备份时再烧录 S50Bench 并执行 verify。
 
-## 验证范围
+## S50 版本验证范围（0.1.0）
 
 | 环境 | 已检查 |
 | --- | --- |
@@ -66,4 +66,6 @@ python tools/s50_bench.py $port verify $save
 | 四线低功耗流程 | 中断寄存器、软件掉电后唤醒寻卡、LPCD 校准与定时退出后寻卡 |
 | Windows MSVC，寄存器模型 | UART 回显及超时、SPI 指令字与 CS、I²C 地址及错误、7/10 字节级联、双卡碰撞、错误注入、4K 扇区边界、NFC-V 及 A/V 切换、IRQ 标志、校准失败、NDEF 容量和权限边界、5 个写入点各模拟拒写与应答丢失 |
 
-未做 SPI、I²C 实板测试，未接 IRQ 线，未测静态电流或移卡唤醒率。多卡、长 UID、NFC-V 在此版本中仅做软件测试。NDEF 使用本库和数据布局测试，未做手机或第三方读卡器互操作测试。
+当前版本的 ICODE DNA 测试另见 [ICODE_DNA.md](ICODE_DNA.md)。
+
+0.1.0 未做 SPI、I²C 实板测试，未接 IRQ 线，未测静态电流或移卡唤醒率。多卡、长 UID、NFC-V 在此版本中仅做软件测试。NDEF 使用本库和数据布局测试，未做手机或第三方读卡器互操作测试。

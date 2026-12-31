@@ -18,6 +18,9 @@ public:
   struct TagV {
     uint8_t uid[8]; // human-readable order, E0 first
     uint8_t dsfid;
+    bool isIcodeDna() const {
+      return uid[0]==0xE0 && uid[1]==4 && uid[2]==1 && (uid[3]&0x18)==0x18;
+    }
   };
   static const uint8_t ISO14443A = 0;
   explicit NfcLite(NfcLiteBus &bus) : bus_(bus) {}
@@ -79,7 +82,24 @@ public:
     TagV v;
   };
   bool poll(Target &target); // prefer A, try V on no response
+  struct VSystemInfo {
+    uint8_t flags, dsfid, afi, blockSize, icReference;
+    uint16_t blockCount; // can be 256
+  };
   bool iso15693_Inventory(TagV &tag);
+  bool iso15693_InventoryAFI(TagV &tag, uint8_t afi);
+  bool iso15693_GetSystemInformation(const TagV &tag, VSystemInfo &info);
+  bool iso15693_ReadMultipleBlocks(const TagV &tag, uint8_t first, uint16_t count,
+                                  uint8_t blockSize, uint8_t *data, size_t capacity);
+  bool iso15693_GetMultipleBlockSecurityStatus(const TagV &tag, uint8_t first,
+                                              uint16_t count, uint8_t *out, size_t capacity);
+  bool iso15693_WriteVerified(const TagV &tag, uint8_t block, const uint8_t *data, uint8_t size);
+  bool iso15693_Select(const TagV &tag);
+  bool iso15693_ResetToReady(const TagV &tag);
+  bool iso15693_StayQuiet(const TagV &tag);
+  bool iso15693_WriteAFI(const TagV &tag, uint8_t afi);
+  bool iso15693_WriteDSFID(const TagV &tag, uint8_t dsfid);
+  uint8_t lastTagError() const { return tagError_; }
   bool iso15693_ReadSingleBlock(const TagV &tag, uint8_t block,
                                uint8_t *data, uint8_t capacity, uint8_t &length);
   bool iso15693_WriteSingleBlock(const TagV &tag, uint8_t block,
@@ -90,6 +110,13 @@ public:
 
 private:
   friend class NfcLiteNdef;
+  friend class NfcLiteDna;
+  uint8_t tagError_ = 0;
+  bool inventoryV(TagV &tag, bool filter, uint8_t afi);
+  bool commandV(const TagV *tag, uint8_t op, const uint8_t *payload, uint8_t bytes,
+                uint8_t expected = 0xFF);
+  bool bulkV(const TagV *tag, uint8_t op, uint8_t first, uint16_t count,
+             uint8_t stride, uint8_t *data, size_t capacity);
   enum class Op : uint8_t { Wake, Anti, Select, Auth, Write, Read, Halt, V, Raw };
   enum class Stage : uint8_t {
     Idle, FieldWait, Configure, Push, Command, Trigger, Wait, AuthStatus,

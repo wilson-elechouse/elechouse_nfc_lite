@@ -1,4 +1,5 @@
 #include "NfcLite.h"
+#include "NfcLiteDna.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
 #include "NfcLiteNdef.h"
@@ -98,12 +99,76 @@ struct Device : NfcLiteBus {
     if((reg==1 && v==14) || (reg==13 && (v&128))) frame();
     return true;
   }
+  bool dna=false, badInfo=false, lockedBlock=false;
+  U afi=0,dsfid=0,limit=63,policy=0;
+  V image=V(256);
+  std::array<std::array<U,4>,48> config{};
+  void dnaCommand(const V &tx) {
+    const V uidBytes={8,7,6,5,0x18,1,4,0xE0};
+    fifo={0};
+    const U code=tx[1];
+    if(code==1) {
+      assert(tx==V({0x26,1,0}) || tx==V({0x36,1,afi,0}));
+      fifo.push_back(dsfid);
+      fifo.insert(fifo.end(),uidBytes.begin(),uidBytes.end());
+      return;
+    }
+    const int start=code>=0xA0 ? 3:2;
+    if(start==3) assert(tx[2]==4);
+    assert(tx[0]==0x22 && V(tx.begin()+start,tx.begin()+start+8)==uidBytes);
+    V args(tx.begin()+start+8,tx.end());
+    switch(code) {
+      case 0x2B:
+        fifo.push_back(15);
+        fifo.insert(fifo.end(),uidBytes.begin(),uidBytes.end());
+        fifo.insert(fifo.end(),{dsfid,afi,63,3,1});
+        if(badInfo) fifo.pop_back();
+        break;
+      case 0x25: case 0x26: break;
+      case 2: regs[0][4]=1; break;
+      case 0x27: afi=args.at(0); break;
+      case 0x29: dsfid=args.at(0); break;
+      case 0x2C:
+        assert(args.size()==2 && args[1]<48);
+        fifo.resize(2+args[1],0);
+        if(lockedBlock) fifo.back()=1;
+        break;
+      case 0x20: case 0x23: {
+        int first=args.at(0), count=code==0x20?1:args.at(1)+1;
+        assert(first+count<=64 && count<=12);
+        if(config[12][1]==0xC1 && first<63 && first+count>limit) {
+          fifo={1,15}; break;
+        }
+        fifo.insert(fifo.end(),image.begin()+4*first,image.begin()+4*(first+count));
+        break;
+      }
+      case 0x21:
+        assert(args.size()==5 && args[0]<63);
+        ++writes;
+        if(writes==failedWrite) { fifo={1,0x13}; break; }
+        std::copy(args.begin()+1,args.end(),image.begin()+args[0]*4);
+        break;
+      case 0xAB: fifo={0,limit,policy,0}; break;
+      case 0xBD: fifo.resize(33,17); break;
+      case 0xB6: limit=args.at(0); policy=args.at(1); break;
+      case 0xC0: {
+        assert(args.size()==2 && !args[1]);
+        auto &b=config.at(args[0]);
+        fifo.insert(fifo.end(),b.begin(),b.end()); break;
+      }
+      case 0xC1:
+        assert(args.size()==5);
+        std::copy(args.begin()+1,args.end(),config.at(args[0]).begin()); break;
+      default: assert(false);
+    }
+  }
   void frame() {
     V tx; tx.swap(fifo);
     U *r=regs[0];
     r[4]=0x20; r[6]=0; r[12]=0;
     if(fault==TIMEOUT) { r[4]=0; return; }
     if(fault==FIFO_OVER) { fifo.resize(65); return; }
+    if(dna) { dnaCommand(tx); return; }
     if(tx==V{0x26,1,0}) {
       assert(regs[1][16]==0x22 && r[0x12]==0x82);
       if(!typeV) { r[4]=1; return; }
@@ -300,7 +365,67 @@ void powerAndV() {
   assert(n.poll(t) && t.protocol==NfcLite::Protocol::A);
   puts("PASS IRQ / power / calibration / Type V / switch back to A");
 }
+void dnaTests() {
+  Device dev;
+  dev.dna=true;
+  dev.config[12][1]=dev.config[16][1]=0x81;
+  NfcLite n(dev);
+  NfcLite::TagV t;
+  assert(n.begin() && n.iso15693_Inventory(t) && t.isIcodeDna());
+  NfcLiteDna d(n,t);
+  NfcLite::VSystemInfo info;
+  assert(d.identify(info) && info.blockSize==4 && info.blockCount==64);
+  dev.badInfo=true;
+  assert(!d.identify(info) && n.lastError()==Error::Frame);
+  dev.badInfo=false;
+  assert(n.iso15693_WriteAFI(t,0xA1) && n.iso15693_WriteDSFID(t,9));
+  assert(n.iso15693_InventoryAFI(t,0xA1) && t.dsfid==9);
+  assert(n.iso15693_Select(t) && n.iso15693_ResetToReady(t) && n.iso15693_StayQuiet(t));
+  assert(n.iso15693_Inventory(t));
+  uint8_t buf[256]={},sig[32];
+  assert(d.read(0,63,buf,sizeof(buf)) && d.readSignature(sig) && sig[31]==17);
+  assert(!d.read(0,63,buf,251) && !d.read(62,2,buf,sizeof(buf)));
+  assert(!d.write(63,buf) && !n.iso15693_WriteSingleBlock(t,63,buf,4));
+  assert(!n.iso15693_ReadMultipleBlocks(t,255,2,4,buf,256));
+  assert(n.iso15693_GetMultipleBlockSecurityStatus(t,0,64,buf,64));
+  dev.image[252]=1; dev.image[253]=2;
+  NfcLiteDna::Counter count;
+  assert(d.readCounter(count) && count.value==513 && !dev.writes);
+  dev.lockedBlock=true;
+  assert(!d.formatNdef(63) && !dev.writes);
+  dev.lockedBlock=false;
+  NfcLiteDna::Record r;
+  assert(d.formatNdef(63) && d.readRecord(r) && r.kind==NfcLiteDna::Record::Empty);
+  assert(dev.image[0]==0xE1 && dev.image[2]==31);
+  std::string full(239,'z');
+  assert(d.writeText(full.c_str()) && d.readRecord(r) && r.value==full);
+  assert(!d.writeText((full+"!").c_str()));
+  assert(d.writeURI(4,"example.com") && d.readRecord(r) && r.prefix==4);
+  assert(!strcmp(r.value,"example.com"));
+  dev.failedWrite=dev.writes+2;
+  assert(!d.writeText("more than a block") && n.lastTagError()==0x13);
+  assert(d.readRecord(r) && r.kind==NfcLiteDna::Record::Empty);
+  dev.image[2]=32;
+  assert(!d.readRecord(r));
+  assert(d.readCounter(count) && count.value==513);
+  NfcLiteDna::Key key={};
+  key[0]=1; key[15]=2;
+  assert(!d.stageKey(3,key,3) && d.stageKey(0,key,3));
+  assert(dev.config[32][0]==2 && dev.config[35][3]==1);
+  assert(!d.activateKey(0,key,1));
+  key[2]=3;
+  assert(!d.activateKey(0,key,3) && dev.config[16][1]==0x81);
+  key[2]=0;
+  assert(d.activateKey(0,key,3) && !d.stageKey(0,key,3));
+  assert(!d.protectedRead(62,1,buf,4) && !d.stageProtection(63));
+  assert(d.stageProtection(62));
+  dev.config[12][1]=0xC1;
+  assert(!d.formatNdef(63) && d.formatNdef(62) && dev.image[2]==30);
+  assert(!d.read(62,1,buf,4) && n.lastError()==Error::Nack);
+  puts("PASS ICODE DNA / system / paging / counter guard / Type 5 / slot and protection gates");
+}
 int main() {
+  dnaTests();
   transports();
   classic();
   ndef();
