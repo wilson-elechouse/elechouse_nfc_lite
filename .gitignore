@@ -1,0 +1,10 @@
+/build/
+/.build/
+*.obj
+*.exe
+*.o
+.DS_Store
+__pycache__/
+*.bin
+*.snapshot
+*.log

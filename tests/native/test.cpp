@@ -1,0 +1,308 @@
+#include "NfcLite.h"
+#include "NfcLiteI2C.h"
+#include "NfcLiteSPI.h"
+#include "NfcLiteNdef.h"
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstring>
+#include <vector>
+
+using U = uint8_t;
+using V = std::vector<U>;
+using Error = NfcLite::Error;
+using Card = NfcLite::Card;
+using Key = NfcLite::Key;
+using Kind = NfcLiteNdef::Kind;
+uint32_t testTime=0;
+int testCS=-1;
+const U ff[6]={255,255,255,255,255,255};
+
+struct Port : Stream {
+  V tx;
+  int reply=-1;
+  bool timeout=false, bad=false;
+  int available() override { return reply>=0; }
+  int read() override { int b=reply; reply=-1; return b; }
+  size_t write(U b) override { tx.push_back(b); return 1; }
+  void flush() override { if (!timeout) reply=bad ? 0 : tx.size()==1 ? 0x82 : tx[0]; }
+};
+void transports() {
+  U b;
+  Port port;
+  NfcLiteUART uart(port);
+  assert(uart.read(0x37,b) && b==0x82 && port.tx==V{0xB7});
+  port.tx.clear();
+  assert(uart.write(0x14,0x83) && (port.tx==V{0x14,0x83}));
+  port.tx.clear(); port.bad=true;
+  assert(!uart.write(0x14,0x83));
+  testTime=0xFFFFFFF8; port.timeout=true;
+  assert(!uart.read(1,b) && testTime<100);
+  SPIClass spi;
+  NfcLiteSPI s(spi,5);
+  s.begin();
+  assert(s.read(0x37,b) && b==0x82 && (spi.tx==V{0xEE,0}));
+  assert(s.write(0x14,0x83) && (spi.tx==V{0x28,0x83}));
+  TwoWire wire;
+  NfcLiteI2C w(wire);
+  assert(w.read(0x37,b) && b==0x82 && wire.tx==V{0x37});
+  assert(w.write(0x14,0x83) && (wire.tx==V{0x14,0x83}));
+  wire.count=0;
+  assert(!w.read(1,b));
+  wire.status=2;
+  assert(!w.write(0x14,0x83));
+  puts("PASS UART / SPI / I2C");
+}
+
+// A register-level card model. The test never opens a physical port.
+struct Device : NfcLiteBus {
+  enum Fault { OK, BUS, TIMEOUT, ABSENT, BCC, BAD_SAK, NAK, BAD_READ, BAD_AUTH, FIFO_OVER };
+  Fault fault=OK;
+  U regs[3][64]={}, page=0, next=0;
+  V fifo, vData={11,12,13,14};
+  std::array<std::array<U,16>,64> mem{};
+  int writes=0, failedWrite=0, lostAck=0, ops=0;
+  int levels=1, halted=0, sector=-1;
+  bool multi=false, keyB=false, typeV=false, dropResetEcho=false;
+  U uid=1;
+  Device() {
+    regs[0][0x37]=0x82;
+    regs[2][4]=0x31;
+    for(int i=3;i<64;i+=4)
+      mem[i]={255,255,255,255,255,255,255,7,128,105,255,255,255,255,255,255};
+    mem[4][2]=42; mem[6][3]=123;
+  }
+  bool read(U reg,U &v) override {
+    ++ops;
+    if(fault==BUS) return false;
+    v=regs[page][reg];
+    if(!page && reg==9) {
+      assert(!fifo.empty());
+      v=fifo.front(); fifo.erase(fifo.begin());
+    }
+    if(!page && reg==10) v=U(fifo.size());
+    return true;
+  }
+  bool write(U reg,U v) override {
+    ++ops;
+    if(fault==BUS) return false;
+    if(reg==63) { page=v; assert(page<3); return true; }
+    regs[page][reg]=v;
+    if(page) return true;
+    if(reg==1 && v==15 && dropResetEcho) return false;
+    if(reg==1 && v==6) regs[1][14]=0x80;
+    if(reg==4 || reg==5) regs[0][reg]=0;
+    if(reg==8 && !v) { sector=-1; next=0; }
+    if(reg==9) fifo.push_back(v);
+    if(reg==10 && (v&128)) fifo.clear();
+    if((reg==1 && v==14) || (reg==13 && (v&128))) frame();
+    return true;
+  }
+  void frame() {
+    V tx; tx.swap(fifo);
+    U *r=regs[0];
+    r[4]=0x20; r[6]=0; r[12]=0;
+    if(fault==TIMEOUT) { r[4]=0; return; }
+    if(fault==FIFO_OVER) { fifo.resize(65); return; }
+    if(tx==V{0x26,1,0}) {
+      assert(regs[1][16]==0x22 && r[0x12]==0x82);
+      if(!typeV) { r[4]=1; return; }
+      fifo={0,1,8,7,6,5,4,3,2,0xE0};
+    } else if(tx.size()>=11 && tx[0]==0x22) {
+      assert((V(tx.begin()+2,tx.begin()+11)==V{8,7,6,5,4,3,2,0xE0,4}));
+      fifo={0};
+      if(tx[1]==0x20) fifo.insert(fifo.end(),vData.begin(),vData.end());
+      else { assert(tx[1]==0x21); vData.assign(tx.begin()+11,tx.end()); }
+    } else if(tx==V{0x52} || tx==V{0x26}) {
+      assert((r[13]&7)==7 && !r[0x12] && !r[0x13] && (r[0x14]&3)==3);
+      assert(regs[1][16]==0);
+      if(tx[0]==0x52) halted=0;
+      if(fault==ABSENT || typeV || halted>=(multi?2:1)) { r[4]=1; return; }
+      fifo={4,0};
+    } else if(tx.size()==2 && tx[0]==0x50) {
+      ++halted; r[4]=1;
+    } else if(tx.size()>=2 && (tx[0]==0x93 || tx[0]==0x95 || tx[0]==0x97)) {
+      bool more=(tx[0]-0x93)/2+1<levels;
+      if(tx[1]==0x70) {
+        assert(tx.size()==7 && r[0x12]==128 && r[0x13]==128);
+        fifo={U(more?4:fault==BAD_SAK?0x20:8)};
+      } else {
+        assert(!r[0x12] && !r[0x13]);
+        if(multi && !halted && tx[1]==0x20) {
+          r[6]=8; r[14]=1; fifo={0}; return;
+        }
+        if(multi && !halted) assert(tx[1]==0x21 && tx[2]==1 && r[13]==0x91);
+        U a=multi?U(halted?0:1):uid;
+        fifo=more?V{0x88,5,6,7,0x8C}:V{a,2,3,4,U(a^5)};
+        if(fault==BCC) fifo[4]^=1;
+      }
+    } else if(tx.size()==12 && r[1]==14) {
+      assert(tx[8]==uid && tx[9]==2 && tx[10]==3 && tx[11]==4);
+      keyB=tx[0]==0x61;
+      sector=tx[1]/4;
+      auto &t=mem[4*sector+3];
+      bool match=!memcmp(tx.data()+2,t.data()+(keyB?10:0),6);
+      if(keyB && t[6]==0xFF) match=false;
+      r[4]=0x10; r[8]=match && fault!=BAD_AUTH ? 8:0;
+    } else if(tx.size()==2 && tx[0]==0x30) {
+      U b=tx[1];
+      assert(sector==b/4 && r[8]==8 && r[0x12]==128 && r[0x13]==128);
+      fifo.assign(mem[b].begin(),mem[b].end());
+      if(b%4==3) {
+        std::fill_n(fifo.begin(),6,U(0));
+        if(fifo[6]!=0xFF) std::fill_n(fifo.begin()+10,6,U(0));
+      }
+      if(fault==BAD_READ) fifo[13]^=1;
+    } else if(tx.size()==2 && tx[0]==0xA0) {
+      assert(tx[1] && tx[1]<=7 && r[8]==8 && tx[1]/4==sector && !r[0x13]);
+      next=tx[1];
+      assert(mem[sector*4+3][6]==0xFF || keyB || (sector==1 && next<7));
+      r[12]=4; fifo={U(fault==NAK?0:10)};
+    } else if(tx.size()==16 && next) {
+      ++writes;
+      r[12]=4; fifo={U(writes==failedWrite?0:10)};
+      if(writes!=failedWrite) std::copy(tx.begin(),tx.end(),mem[next].begin());
+      if(writes==lostAck) r[4]=1;
+      next=0;
+    } else assert(false);
+  }
+};
+void classic() {
+  Device dev;
+  NfcLite n(dev);
+  dev.fault=Device::BUS;
+  assert(!n.begin() && n.lastError()==Error::Bus);
+  dev.fault=Device::OK; dev.dropResetEcho=true;
+  assert(n.begin() && n.getChipVersion()==0x82 && n.selfTest());
+  assert(n.setReceiveGain(5) && dev.regs[0][0x26]==0x54);
+  assert(!n.setReceiveGain(8) && !n.writeRegister(0xBF,0));
+  assert(n.startPassiveTargetIDDetection() && !n.startPassiveTargetIDDetection());
+  assert(n.lastError()==Error::Busy);
+  for(;;) {
+    int before=dev.ops;
+    auto p=n.pollStep();
+    assert(dev.ops-before<=1);
+    if(p!=NfcLite::Poll::Pending) { assert(p==NfcLite::Poll::Found); break; }
+    delay(1);
+  }
+  assert(n.card().isS50());
+  Card c;
+  U buf[48]={}, len;
+  assert(!n.mifareclassic_ReadDataBlock(4,buf) && n.lastError()==Error::Auth);
+  assert(!n.mifareclassic_AuthenticateBlock(buf,4,4,0,ff) && n.lastError()==Error::WrongCard);
+  assert(n.authenticate(4,Key::A,ff) && n.readSector(1,buf) && buf[2]==42);
+  assert(!n.readSector(2,buf) && !n.readSector(16,buf));
+  for(U b : V{0,1,2,3,7,63,64}) assert(!n.mifareclassic_WriteDataBlock(b,buf));
+  assert(dev.writes==0 && !n.authenticate(64,Key::A,ff));
+  assert(n.writeVerified(4,buf));
+  dev.fault=Device::NAK;
+  assert(!n.writeVerified(4,buf) && n.lastError()==Error::Nack);
+  dev.fault=Device::BAD_READ;
+  assert(n.poll(c) && n.authenticate(4,Key::A,ff));
+  assert(!n.writeVerified(4,buf) && n.lastError()==Error::Verify);
+  dev.fault=Device::BAD_AUTH;
+  assert(n.poll(c) && !n.authenticate(4,Key::A,ff) && n.lastError()==Error::Auth);
+  dev.fault=Device::BUS;
+  assert(!n.poll(c) && n.lastError()==Error::Bus);
+  dev.fault=Device::ABSENT;
+  n.setPassiveActivationRetries(0);
+  assert(!n.readPassiveTargetID(0,buf,&len) && !len && n.lastError()==Error::NoCard);
+  dev.fault=Device::TIMEOUT;
+  assert(!n.poll(c) && n.lastError()==Error::Timeout);
+  for(auto error : {Device::BCC,Device::FIFO_OVER}) {
+    dev.fault=error;
+    assert(!n.poll(c) && n.lastError()==Error::Frame);
+  }
+  dev.fault=Device::BAD_SAK;
+  assert(n.poll(c) && !n.authenticate(4,Key::A,ff) && n.lastError()==Error::WrongCard);
+  dev.fault=Device::OK;
+  dev.levels=2;
+  assert(n.poll(c) && c.length==7 && n.authenticate(4,Key::A,ff));
+  dev.levels=3;
+  assert(n.poll(c) && c.length==10 && !c.isS50());
+  dev.levels=1; dev.multi=true;
+  Card cards[3];
+  assert(n.listCards(cards,3)==2 && cards[0].uid[0]==1 && cards[1].uid[0]==0);
+  assert(n.lastError()==Error::None);
+  assert(NfcLite::mifareclassic_IsFirstBlock(124) && NfcLite::mifareclassic_IsFirstBlock(128));
+  assert(!NfcLite::mifareclassic_IsFirstBlock(132) && NfcLite::mifareclassic_IsTrailerBlock(127));
+  assert(NfcLite::mifareclassic_IsTrailerBlock(143) && !NfcLite::mifareclassic_IsTrailerBlock(131));
+  Print out;
+  U str[]={1,'A'};
+  NfcLite::PrintHexChar(out,str,2);
+  assert(out.output=="01 41  .A");
+  puts("PASS S50 / errors / 4,7,10 byte UIDs / collision / sector helpers");
+}
+
+void ndef() {
+  Device d;
+  NfcLite n(d);
+  NfcLiteNdef tag(n);
+  NfcLiteNdef::Backup b;
+  NfcLiteNdef::Record r;
+  Card c;
+  assert(n.begin() && n.poll(c) && tag.backup(b));
+  auto orig=d.mem;
+  d.uid=9;
+  assert(!tag.format(b) && n.lastError()==Error::WrongCard && !tag.restore(b) && !d.writes);
+  d.uid=1; d.mem[4][0]=99;
+  assert(!tag.format(b) && n.lastError()==Error::Verify && !d.writes);
+  d.mem=orig; d.mem[7][8]=0;
+  assert(!tag.format(b) && n.lastError()==Error::Protected && !d.writes);
+  d.mem=orig;
+  assert(tag.format(b) && d.mem[1][0]==0xDB && d.mem[1][2]==3 && d.mem[1][3]==0xE1);
+  assert(tag.read(n.card(),r) && r.kind==Kind::Empty);
+  std::string t(39,'t');
+  assert(tag.writeText(c,t.c_str()) && tag.read(c,r) && r.kind==Kind::Text && r.value==t);
+  int writes=d.writes;
+  assert(!tag.writeText(c,(t+"X").c_str()) && d.writes==writes);
+  assert(tag.writeURI(c,4,"example.org") && tag.read(c,r) && r.kind==Kind::URI);
+  assert(r.prefix==4 && !strcmp(r.value,"example.org"));
+  d.mem[4][1]=254;
+  assert(!tag.read(c,r) && n.lastError()==Error::Frame);
+  assert(tag.restore(b) && d.mem==orig && tag.restore(b));
+  for (int fault=0;fault<2;++fault) {
+    for (int step=1;step<=5;++step) {
+      Device broken;
+      NfcLite reader(broken);
+      NfcLiteNdef f(reader);
+      assert(reader.begin() && f.backup(b));
+      if (fault) broken.lostAck=step;
+      else broken.failedWrite=step;
+      assert(!f.format(b));
+      assert(f.restore(b) && broken.mem==orig);
+    }
+  }
+  puts("PASS MAD, text, URI, changed card / data / permissions and 10 interrupted formats");
+}
+
+void powerAndV() {
+  Device dev;
+  NfcLite n(dev);
+  U com, div;
+  assert(n.begin() && n.setIRQ(true) && dev.regs[0][2]==0xB3);
+  assert(n.irqStatus(com,div) && n.powerDown() && dev.regs[0][1]==0x10 && n.wakeup());
+  assert(n.startLPCD(7,3) && n.baseline()==0x31 && dev.regs[2][11]==7);
+  assert(dev.regs[2][14]==0x34 && dev.regs[2][15]==0x2E);
+  dev.regs[0][5]=0x20;
+  assert(n.stopLPCD(com,div) && com==0x31 && div==0x20);
+  dev.regs[2][4]=0;
+  assert(!n.startLPCD() && n.lastError()==Error::Calibration);
+  NfcLite::Target t;
+  dev.typeV=true;
+  assert(n.poll(t) && t.protocol==NfcLite::Protocol::V && t.v.uid[0]==0xE0);
+  U buf[32],len;
+  assert(n.iso15693_ReadSingleBlock(t.v,4,buf,32,len) && len==4 && buf[0]==11);
+  assert(!n.iso15693_ReadSingleBlock(t.v,4,buf,2,len) && !len);
+  buf[0]=21;
+  assert(n.iso15693_WriteSingleBlock(t.v,4,buf,4) && dev.vData[0]==21);
+  dev.typeV=false;
+  assert(n.poll(t) && t.protocol==NfcLite::Protocol::A);
+  puts("PASS IRQ / power / calibration / Type V / switch back to A");
+}
+int main() {
+  transports();
+  classic();
+  ndef();
+  powerAndV();
+}
