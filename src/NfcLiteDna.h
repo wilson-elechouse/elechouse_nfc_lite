@@ -27,8 +27,34 @@ public:
   bool read(uint8_t first, uint8_t count, uint8_t *data, size_t capacity);
   bool write(uint8_t block, const uint8_t data[4]); // verified
   bool readCounter(Counter &counter);
+  // Only the public identity area. This never reads the AES key blocks.
+  bool readIdentityConfig(Block (&blocks)[10]);
+  bool writeCustomerId(uint16_t cid);
+  bool writeSignature(const uint8_t (&signature)[32]);
+  // Irreversible. Check both values against a trusted backup before locking.
+  bool lockIdentity(const uint8_t (&expected)[32], uint16_t cid);
   bool readSignature(uint8_t (&signature)[32]);
   bool inspect(uint8_t slot, State &state);
+  struct Features {
+    uint8_t boundary, policy, locks;
+    uint32_t flags;
+  };
+  bool features(Features &result);
+  bool writeBlocks(uint8_t first, uint8_t count, const uint8_t *data, size_t length,
+                   uint8_t &completed);
+  bool stayQuietPersistent();
+  bool inventoryRead(uint8_t first, uint8_t count, uint8_t *data, size_t capacity);
+  bool setEas(bool enabled);
+  bool easAlarm(uint8_t (&sequence)[32]);
+  bool readEasId(uint16_t &id);
+  bool writeEasId(uint16_t id);
+  bool incrementCounter(Counter &after);
+  bool presetCounter(uint16_t value, uint8_t protection);
+  // Irreversible locks. Setting them is never part of formatting or issuing.
+  bool lockUserBlock(uint8_t block);
+  bool lockAfi();
+  bool lockDsfid();
+  bool lockEas();
 
   // Permanently activates a user slot. Staging does not activate it.
   bool stageKey(uint8_t slot, const Key &key, uint8_t privileges);
@@ -38,6 +64,8 @@ public:
   bool beginMutual(uint8_t slot, const Key &key, const Nonce &nonce);
   bool protectedRead(uint8_t first, uint8_t count, uint8_t *data, size_t capacity);
   bool protectedWrite(uint8_t block, const uint8_t data[4]);
+  // For a write-only key. Verify separately using a read-capable credential.
+  bool protectedWriteOnly(uint8_t block, const uint8_t data[4]);
   bool endSession(); // field off, re-inventory before more operations
   bool stageProtection(uint8_t firstProtected);
   bool enableProtection(uint8_t firstProtected, uint8_t slot, const Key &key, const Nonce &nonce);
@@ -54,8 +82,11 @@ private:
   NfcLite &n_;
   const Tag tag_;
   bool session_=false;
+  uint32_t selectionId_=0;
+  bool authenticated() const { return session_ && n_.selectionId_==selectionId_; }
   using Error = NfcLite::Error;
   bool bad(Error e) { return n_.fail(e); }
+  bool changeCounter(uint16_t value, uint8_t protection, Counter &after);
   bool config(uint8_t reg, Block &data);
   bool store(uint8_t reg, const Block &data);
   bool credential(uint8_t slot, const Key &key, uint8_t privileges, bool lock);

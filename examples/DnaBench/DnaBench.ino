@@ -15,6 +15,9 @@ struct Request {
   uint8_t data[4];
 };
 static_assert(sizeof(Request)==39,"wire layout");
+// Only the two personalization commands have this extra field.
+// Consume the complete packet before touching the RF field.
+struct Packet : Request { uint8_t signature[32]; };
 void dump(const char *label,const uint8_t *d,size_t length) {
   Serial.print(label);
   for (size_t i=0;i<length;++i) Serial.printf("%02X",d[i]);
@@ -89,13 +92,22 @@ bool changes(Dna &d, const Tag &tag, const Request &q, int cmd) {
 }
 bool ndefTest(Dna &d) {
   Dna::Record r;
-  if (!step("format",d.formatNdef(62) && d.readRecord(r) && r.kind==Dna::Record::Empty)) return false;
+  if (!step("format",d.formatNdef(61) && d.readRecord(r) && r.kind==Dna::Record::Empty)) return false;
   const char msg[]="ELECHOUSE NFC Lite 中文读写测试";
   if (!step("utf8",d.writeText(msg,"zh") && d.readRecord(r) && r.kind==Dna::Record::Text &&
             !strcmp(r.language,"zh") && !strcmp(r.value,msg))) return false;
   const char uri[]="www.elechouse.com/";
-  return step("uri",d.writeURI(4,uri) && d.readRecord(r) && r.kind==Dna::Record::URI &&
-              r.prefix==4 && !strcmp(r.value,uri));
+  if (!step("uri",d.writeURI(4,uri) && d.readRecord(r) && r.kind==Dna::Record::URI &&
+            r.prefix==4 && !strcmp(r.value,uri))) return false;
+  char text[233];
+  memset(text,'x',231);
+  text[231]=0;
+  if (!step("full238",d.writeText(text) && d.readRecord(r) && r.kind==Dna::Record::Text &&
+            !strcmp(r.value,text))) return false;
+  text[231]='y';
+  text[232]=0;
+  return step("reject239",!d.writeText(text) && nfc.lastError()==NfcLite::Error::Argument &&
+              d.readRecord(r) && strlen(r.value)==231);
 }
 bool reversibleNdef(Dna &d) {
   // 62 public blocks => 30 eight-byte units plus one CC block.
@@ -108,7 +120,137 @@ bool reversibleNdef(Dna &d) {
   return step("restoreNdef",d.read(0,61,after,sizeof(after)) &&
               !memcmp(original,after,sizeof(after))) && pass;
 }
-bool accessTag(int cmd,Dna &d,const Tag &tag,const Request &q) {
+bool more(int cmd,Dna &d,const Tag &tag,const Packet &q) {
+  Dna::Features f;
+  if (!step("features",d.features(f))) return false;
+  Serial.printf("NXP=%u,%02X,%02X,%08lX\n",f.boundary,f.policy,f.locks,(unsigned long)f.flags);
+  if (cmd=='j' || cmd=='k') {
+    if (q.data[2]!=0xC9 || q.data[3]!=0x52) return false;
+    const auto &signature=q.signature;
+    const uint16_t cid=q.data[0] | (uint16_t(q.data[1])<<8);
+    if (cmd=='k') return step("lockIdentity",d.lockIdentity(signature,cid));
+    return step("writeCid",d.writeCustomerId(cid)) && step("writeSig",d.writeSignature(signature));
+  }
+  if (cmd=='G') {
+    Tag found,wrong=tag;
+    wrong.uid[7]^=1;
+    if (!step("mask13",nfc.iso15693_InventoryMask(found,tag,13) && !memcmp(found.uid,tag.uid,8))) return false;
+    if (!step("maskMiss",!nfc.iso15693_InventoryMask(found,wrong,13) &&
+                         nfc.lastError()==NfcLite::Error::NoCard)) return false;
+    return step("mask64",nfc.iso15693_InventoryMask(found,tag,64) && !memcmp(found.uid,tag.uid,8));
+  }
+  if (cmd=='R') {
+    Dna::Block cfg[10];
+    uint8_t sig[32];
+    if (!d.readSignature(sig) || !step("identityConfig",d.readIdentityConfig(cfg))) return false;
+    Serial.printf("sigOrder=%d\n",!memcmp(sig,cfg,32));
+    dump("CFG8=",cfg[8],4);
+    dump("CFG9=",cfg[9],4);
+    return true;
+  }
+  if (cmd=='V') {
+    Dna::State s;
+    if (!d.inspect(q.slot,s) || s.global!=Dna::Enabled || s.privileges!=Dna::Write ||
+        s.boundary!=62 || s.policy!=0x30 || !step("auth",d.beginMutual(q.slot,q.key,q.nonce))) return false;
+    bool ok=d.protectedWriteOnly(62,q.data);
+    Serial.printf("slotWrite=%d tag=%02X\n",ok,nfc.lastTagError());
+    return ok || (nfc.lastError()==NfcLite::Error::Nack && nfc.lastTagError()==0x0F);
+  }
+  if (cmd=='Z') {
+    uint8_t b[4];
+    if (!step("auth",d.beginMutual(q.slot,q.key,q.nonce))) return false;
+    return step("readDenied",!d.protectedRead(62,1,b,4) && nfc.lastError()==NfcLite::Error::Nack &&
+                nfc.lastTagError()==0x0F);
+  }
+  if (cmd=='I' || cmd=='P') {
+    Dna::Counter before,after;
+    if (!d.readCounter(before) || !step("auth",d.beginMutual(q.slot,q.key,q.nonce))) return false;
+    if (cmd=='P') {
+      uint16_t value=q.data[0] | (uint16_t(q.data[1])<<8);
+      if (q.data[2]>1 || q.data[3]) return false;
+      return step("preset",d.presetCounter(value,q.data[2]));
+    }
+    return step("increment",d.incrementCounter(after) && after.value==before.value+1);
+  }
+  if (cmd=='!' && q.data[0]==0xA9 && q.data[1]==0x35 && q.data[2]==0xD1) {
+    uint8_t which=q.data[3];
+    if (which==61) {
+      uint8_t old[4];
+      if (!d.read(61,1,old,4) || !step("lock61",d.lockUserBlock(61))) return false;
+      return step("writeDenied",!d.write(61,old) && nfc.lastError()==NfcLite::Error::Nack);
+    }
+    NfcLite::VSystemInfo sys;
+    if (!d.identify(sys) || (f.locks & which)) return false;
+    bool ok=false;
+    if (which==1) ok=d.lockAfi() && !nfc.iso15693_WriteAFI(tag,sys.afi) && nfc.lastError()==NfcLite::Error::Nack;
+    if (which==4) ok=d.lockDsfid() && !nfc.iso15693_WriteDSFID(tag,sys.dsfid) && nfc.lastError()==NfcLite::Error::Nack;
+    if (which==2) {
+      uint8_t seq[32];
+      ok=d.setEas(false) && !d.easAlarm(seq) && nfc.lastError()==NfcLite::Error::NoCard &&
+         d.lockEas() && !d.setEas(false) && nfc.lastError()==NfcLite::Error::Nack;
+    }
+    if (!step("writeDenied",ok) || !d.features(f)) return false;
+    Serial.printf("locks=%02X\n",f.locks);
+    return (f.locks&which)!=0;
+  }
+  if (cmd=='F') {
+    uint8_t a[48],b[48];
+    return step("invRead",d.inventoryRead(0,12,a,sizeof(a))) &&
+           step("compare",d.read(0,12,b,sizeof(b)) && !memcmp(a,b,48));
+  }
+  if (cmd=='J') {
+    uint8_t old[16],tmp[16],actual[16],n=0;
+    if (!d.read(3,4,old,sizeof(old))) return false;
+    esp_fill_random(tmp,sizeof(tmp));
+    bool ok=step("writeBlocks",d.writeBlocks(3,4,tmp,sizeof(tmp),n) && n==4 &&
+                 d.read(3,4,actual,sizeof(actual)) && !memcmp(tmp,actual,16));
+    return step("restoreBlocks",d.writeBlocks(3,4,old,sizeof(old),n) && n==4 &&
+                d.read(3,4,actual,sizeof(actual)) && !memcmp(old,actual,16)) && ok;
+  }
+  if (cmd=='Q') {
+    Tag found;
+    if (!step("persistent",d.stayQuietPersistent())) return false;
+    bool absent=!nfc.iso15693_Inventory(found) && nfc.lastError()==NfcLite::Error::NoCard;
+    Serial.printf("quietAfterFieldCycle=%d\n",absent);
+    if (!step("ready",nfc.iso15693_ResetToReady(tag))) return false;
+    return step("awake",nfc.iso15693_Inventory(found) && !memcmp(tag.uid,found.uid,8)) && absent;
+  }
+  if (cmd=='H') {
+    uint8_t sequence[32];
+    bool wasOn=d.easAlarm(sequence);
+    if (!wasOn && nfc.lastError()!=NfcLite::Error::NoCard) return false;
+    Serial.printf("wasOn=%d\n",wasOn);
+    if (!step("setEas",d.setEas(true))) return false;
+    uint16_t id=0,test=0;
+    bool ok=step("alarm",d.easAlarm(sequence)) && step("easId",d.readEasId(id));
+    if (ok) {
+      bool wrote=step("writeId",d.writeEasId(id^0x5A31) && d.readEasId(test) && test==(id^0x5A31));
+      ok=step("restoreId",d.writeEasId(id) && d.readEasId(test) && test==id) && wrote;
+    }
+    NfcLite::VSystemInfo info;
+    bool reset=step("clearEas",d.setEas(false) && !d.easAlarm(sequence) &&
+               nfc.lastError()==NfcLite::Error::NoCard && d.identify(info));
+    return (!wasOn || (d.setEas(true) && d.easAlarm(sequence))) && reset && ok;
+  }
+  if (cmd=='C') {
+    Dna::Counter initial,after;
+    if (!d.readCounter(initial) || initial.value==1 || initial.protection ||
+        !step("auth",d.beginMutual(q.slot,q.key,q.nonce))) return false;
+    if (!step("preset",d.presetCounter(40,0))) return false;
+    bool ok=step("increment",d.incrementCounter(after) && after.value==41);
+    return step("restoreCounter",d.presetCounter(initial.value,initial.protection)) && ok;
+  }
+  if (cmd=='O') {
+    uint8_t b[4];
+    if (!step("auth",d.beginMutual(q.slot,q.key,q.nonce)) ||
+        !step("readOnly",d.protectedRead(62,1,b,4)) || memcmp(b,q.data,4)) return false;
+    bool denied=!d.protectedWrite(62,b) && nfc.lastError()==NfcLite::Error::Nack;
+    Serial.printf("writeDenied=%d tag=%02X\n",denied,nfc.lastTagError());
+    return denied;
+  }
+  return false;
+}
+bool accessTag(int cmd,Dna &d,const Tag &tag,const Packet &q) {
   uint8_t slot=q.slot;
   if (cmd=='i') return info(d,tag);
   if (memcmp(tag.uid,q.uid,8)) return false;
@@ -116,11 +258,12 @@ bool accessTag(int cmd,Dna &d,const Tag &tag,const Request &q) {
   if (slot>2) return false;
   if (cmd=='A' || cmd=='B' || cmd=='Y') return changes(d,tag,q,cmd);
   if (cmd=='N') return reversibleNdef(d);
+  if (strchr("FJQHCOGRVZIP!jk",cmd)) return more(cmd,d,tag,q);
   Dna::State s;
   if (!checkState(d,slot,s)) return false;
   switch (cmd) {
-    case 'K': return d.stageKey(slot,q.key,3);
-    case 'L': return d.activateKey(slot,q.key,3);
+    case 'K': return d.stageKey(slot,q.key,q.data[0]?q.data[0]:3);
+    case 'L': return d.activateKey(slot,q.key,q.data[0]?q.data[0]:3);
     case 'T': return d.authenticateTag(slot,q.key,q.nonce);
     case 'S': return d.stageProtection(62);
     case 'E': return d.enableProtection(62,slot,q.key,q.nonce);
@@ -129,7 +272,8 @@ bool accessTag(int cmd,Dna &d,const Tag &tag,const Request &q) {
       bool got=d.read(62,1,data,4);
       Serial.printf("public62=%d tag=%02X\n",got,nfc.lastTagError());
       if (got) dump("PUBLIC=",data,4);
-      return got || nfc.lastError()==NfcLite::Error::Nack;
+      if (got) return true;
+      return nfc.lastError()==NfcLite::Error::Nack && nfc.lastTagError()==0x0F;
     }
     case 'M': case 'W': case 'X': {
       if (!step("mutual",d.beginMutual(slot,q.key,q.nonce))) return false;
@@ -207,14 +351,16 @@ bool inventory(Tag &tag,bool checkIrq) {
 }
 void loop() {
   int cmd=Serial.read();
-  if (cmd<=0 || !strchr("piKLTSEDMWXABNYU",cmd)) { delay(2); return; }
+  if (cmd<=0 || !strchr("piKLTSEDMWXABNYUFJQHCOGRVZIP!jk",cmd)) { delay(2); return; }
   if (cmd=='p') {
     Serial.printf("DONE=%d\n",linkReady());
     return;
   }
-  Request q={};
+  Packet q={};
   rgbLedWrite(48,0,0,0);
-  bool valid=cmd=='i' || Serial.readBytes((uint8_t*)&q,sizeof(q))==sizeof(q);
+  bool valid=cmd=='i' || Serial.readBytes((uint8_t*)static_cast<Request*>(&q),sizeof(Request))==sizeof(Request);
+  if (valid && (cmd=='j' || cmd=='k'))
+    valid=Serial.readBytes(q.signature,sizeof(q.signature))==sizeof(q.signature);
   Tag tag;
   const bool linkedAtStart=valid && linkReady();
   bool pass=linkedAtStart && step("begin",nfc.begin()) &&

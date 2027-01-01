@@ -17,6 +17,13 @@ bool NfcLite::exchangeV(const uint8_t *cmd, uint8_t length) {
     tagError_ = frame_.data[1];
     return fail(Error::Nack);
   }
+  // ISO 15693 Authenticate can set response flags in addition to Error_flag.
+  // Observed SL2S6002 TAM1 06 A7, MAM1 04 A7. Validate length, Barker
+  // and the AES transcript in NfcLiteDna, never relax ordinary commands.
+  if (length>=4 && cmd[1]==0x35) {
+    if (cmd[3]==0 && frame_.data[0]==6) return true;
+    if (cmd[3]==2 && frame_.data[0]==4) return true;
+  }
   return frame_.data[0] == 0 || fail(Error::Frame);
 }
 
@@ -38,10 +45,32 @@ bool NfcLite::inventoryV(TagV &tag, bool filter, uint8_t afi) {
   return true;
 }
 
+bool NfcLite::iso15693_InventoryMask(TagV &tag, const TagV &match, uint8_t bits) {
+  if (!bits || bits>64) return fail(Error::Argument);
+  if (polling_) return fail(Error::Busy);
+  const uint8_t bytes=(bits+7)/8;
+  uint8_t cmd[11]={0x26,1,bits};
+  for (uint8_t i=0;i<bytes;i++) cmd[3+i]=match.uid[7-i];
+  if (bits%8) cmd[2+bytes]&=(1u<<(bits%8))-1;
+  tag=TagV{};
+  if (!inRelease() || !configure(true)) return false;
+  delay(6);
+  if (!setRFField(true)) return false;
+  delay(8);
+  if (!exchangeV(cmd,3+bytes)) return false;
+  if (frame_.count!=10 || frame_.data[9]!=0xE0) return fail(Error::Frame);
+  for (uint8_t i=0;i<bits;i++)
+    if ((frame_.data[2+i/8]^cmd[3+i/8]) & (1u<<(i%8))) return fail(Error::WrongCard);
+  tag.dsfid=frame_.data[1];
+  for (uint8_t i=0;i<8;i++) tag.uid[i]=frame_.data[9-i];
+  return true;
+}
+
 // nullptr is reserved for a previously selected card in a DNA session.
 bool NfcLite::commandV(const TagV *tag, uint8_t op, const uint8_t *payload,
-                       uint8_t bytes, uint8_t expected) {
+                       uint8_t bytes, uint8_t expected, bool option) {
   uint8_t cmd[64] = {uint8_t(tag ? 0x22 : 0x12),op};
+  if (option) cmd[0] |= 0x40;
   uint8_t pos = 2;
   if (op >= 0xA0) cmd[pos++] = 4; // NXP manufacturer code
   if (tag) {
@@ -50,6 +79,7 @@ bool NfcLite::commandV(const TagV *tag, uint8_t op, const uint8_t *payload,
   }
   if (bytes > sizeof(cmd)-pos || (bytes && !payload)) return fail(Error::Argument);
   if (bytes) memcpy(cmd+pos,payload,bytes);
+  if (op==0x25 || op==0x26 || op==2 || op==0xBC) ++selectionId_;
   const bool received=exchangeV(cmd,pos+bytes);
   if (op==0xC1 || op==0x35) {
     volatile uint8_t *sensitive=cmd;

@@ -88,6 +88,8 @@ public:
   };
   bool iso15693_Inventory(TagV &tag);
   bool iso15693_InventoryAFI(TagV &tag, uint8_t afi);
+  // Match low UID bits, in TagV display order. Single slot, new RF field.
+  bool iso15693_InventoryMask(TagV &tag, const TagV &match, uint8_t bits);
   bool iso15693_GetSystemInformation(const TagV &tag, VSystemInfo &info);
   bool iso15693_ReadMultipleBlocks(const TagV &tag, uint8_t first, uint16_t count,
                                   uint8_t blockSize, uint8_t *data, size_t capacity);
@@ -111,10 +113,11 @@ public:
 private:
   friend class NfcLiteNdef;
   friend class NfcLiteDna;
+  uint32_t selectionId_ = 0;
   uint8_t tagError_ = 0;
   bool inventoryV(TagV &tag, bool filter, uint8_t afi);
   bool commandV(const TagV *tag, uint8_t op, const uint8_t *payload, uint8_t bytes,
-                uint8_t expected = 0xFF);
+                uint8_t expected = 0xFF, bool option = false);
   bool bulkV(const TagV *tag, uint8_t op, uint8_t first, uint16_t count,
              uint8_t stride, uint8_t *data, size_t capacity);
   enum class Op : uint8_t { Wake, Anti, Select, Auth, Write, Read, Halt, V, Raw };

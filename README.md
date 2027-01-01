@@ -50,7 +50,7 @@ SPI 只闭合 J2，先调用 `SPI.begin(...)` 和 `NfcLiteSPI::begin()`。I²C �
 | --- | --- |
 | [ReadUID](examples/ReadUID/ReadUID.ino) | 上电自检，依次尝试 Type A 和 ISO 15693，输出识别信息，全程只读 |
 | [VerifyLoop](examples/VerifyLoop/VerifyLoop.ino) | 默认只读。串口发送小写 `w` 开始，`s` 停止。锁定本轮 UID，循环读取原块 4、写随机数、比对并恢复，成功亮绿灯。识别失败、换卡或比对失败后停止写入并熄灯 |
-| [DnaBench](examples/DnaBench/DnaBench.ino) | 运行 [ICODE DNA 测试](ICODE_DNA.md)，包括系统信息、备份、签名、Type 5 NDEF 与可选 AES 发卡。默认等待命令 |
+| [DnaBench](examples/DnaBench/DnaBench.ino) | 运行 [ICODE DNA 测试](ICODE_DNA.md)，包括备份、签名、Type 5 NDEF、计数器、EAS 与可选 AES 发卡。默认 GPIO5 接 RST、GPIO4 接 IRQ，上电等待命令 |
 | [S50Bench](examples/S50Bench/S50Bench.ino) | 配合 [Python 脚本](tools/s50_bench.py) 做自检、备份、块 4、标准 NDEF、恢复、低功耗回归。默认等待命令 |
 | [LPCDIRQ](examples/LPCDIRQ/LPCDIRQ.ino) | 需要额外的 IRQ 线。空场校准，等待中断或超时，退出 LPCD 后重新寻卡 |
 
@@ -71,7 +71,7 @@ SPI 只闭合 J2，先调用 `SPI.begin(...)` 和 `NfcLiteSPI::begin()`。I²C �
 | 数据块 | `mifareclassic_ReadDataBlock` / `mifareclassic_WriteDataBlock` 使用绝对块号 0–63 和 16 字节缓冲。`readSector` 读取已认证扇区的三个数据块共 48 字节。`writeVerified` 校验两次 ACK 并读回比较。普通写接口拒绝整个扇区 0 及所有尾块。首块和尾块判断函数包含 4K 的几何规则，读写仅支持 S50 |
 | 原始帧 | `transceive` 在开场后交换一个字节对齐的 A 帧，最多 64 字节，可关闭硬件 CRC。调用后需重新认证。原始帧不提供块写保护。没有实现 ISO-DEP 分帧、PN532 主机命令、SAM 或卡模拟 |
 | NFC-V | 单时隙 Inventory、AFI 过滤、系统信息、单块读写与校验、多块分批读、锁状态、AFI/DSFID、Select/Stay Quiet/Reset to Ready。UID 以 E0 在前的顺序存放。8 位块号，1–32 字节，Option=0 |
-| ICODE DNA | [NfcLiteDna.h](src/NfcLiteDna.h) 提供用户区与计数器读取、签名、Type 5 NDEF 和 ESP32 的 AES 标签认证及双向认证。发卡动作涉及不可逆配置，请先阅读[操作说明](ICODE_DNA.md) |
+| ICODE DNA | [NfcLiteDna.h](src/NfcLiteDna.h) 提供掩码盘点、用户区读写、计数器、EAS、签名与客户 ID、Type 5 NDEF 和 ESP32 的 AES 标签认证及双向认证。密钥激活和永久锁定不可逆，请先阅读[操作说明](ICODE_DNA.md) |
 | 低功耗 | `powerDown` / `wakeup`，`setIRQ` / `irqStatus`，`startLPCD(period,sensitivity)` / `stopLPCD(adc,irq)`。period 是寄存器值。以当前天线环境的四次 ADC 读数平均值为基线，实际部署前在空场调整参数。中断回调中只置标志 |
 
 ## S50 NDEF 范围

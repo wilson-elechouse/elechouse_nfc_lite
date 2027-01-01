@@ -57,9 +57,11 @@ void loop() {
 - `formatNdef(writableBlocks)` 支持 Type 5 四字节 CC 和一个在块 1 开始的短 NDEF TLV。容量以 8 字节为单位向下取整，排除 CC 和计数器。传 62 时数据区 240 字节，最多容纳 238 字节的消息。支持原始消息、单条短 UTF-8 文本、URI、空消息。先置零长度再提交，无法防止断电造成的数据丢失。
 - `inspect` 查看用户槽状态、权限和高区起点。`authenticateTag` 做 AES-128 标签认证，结束时关场。`beginMutual` 成功后只能用同一个对象的 `protectedRead`、`protectedWrite`。结束或出错时调用 `endSession`，再访问前重新盘点。认证使用 ESP32 核心提供的 mbedTLS，其他平台没有启用 AES。每次认证都需要新的 10 字节安全随机挑战。若收到单独的忙响应，当前实现报超时，不重发认证帧。
 - `readSignature` 返回 32 字节签名。上位机用 ICODE 公钥与卡 UID 验签。自定义签名需要对应的公钥。验签只校验签名与 UID 的对应关系，不替代动态认证。
-- 本库没有开放永久锁块、销毁、隐私模式和计数器递增操作。没有实现 16 时隙多卡枚举、扩展块号及要求额外 EOF 的写入方式。原有 S50 示例和 NFC-V 单块接口仍可用。
+- `writeBlocks` 按块读取永久锁状态和高低区权限，再逐块写入和回读，返回已核验的块数。整个批次不保证原子性。如中途失败，当前块需单独复核。
+- `incrementCounter` 和 `presetCounter` 是块 63 的专用接口。设置计数器需要有效双向认证，拒绝把数值 1 作为预置值。递增在 0xFFFF 停止，不会因应答丢失自动重试。
+- 未实现 16 时隙多卡枚举、扩展块号、要求额外 EOF 的写入、认证次数限制配置、隐私模式、销毁指令、传输密钥变更和 EAS/AFI 的专用认证策略设置。不可将其他 ICODE 型号的口令指令直接套用于 DNA。
 
-参考 [NXP 的 ICODE DNA 简版数据手册](https://www.nxp.com/docs/en/data-sheet/SL2S6002_SDS.pdf)，尤其是第 5–7 页的 UID、内存和出厂状态定义。
+参考 [NXP 的 ICODE DNA 简版数据手册](https://www.nxp.com/docs/en/data-sheet/SL2S6002_SDS.pdf) 第 5–7 页的 UID、内存和出厂状态，以及 [AN11809](https://www.nxp.com/docs/en/application-note/AN11809.pdf) 的型号差异。兼容命令的报文格式参考 [SLIX2 数据手册](https://www.nxp.com/docs/en/data-sheet/SL2S2602.pdf)，以 DNA 实测结果为准。
 
 ## 编译和测试
 
@@ -80,14 +82,16 @@ python tools/dna_bench.py $port verify $private
 **仅使用可覆盖的测试卡。** 每次只运行一条命令，查看通过结果再继续。以下三项分别临时写入块 4、AFI/DSFID 和 Type 5 NDEF，正常完成后都恢复并独立复查。断电后先核对备份，可用 `restore` 恢复可公开读取的用户块和系统字节，不会撤销密钥或权限配置。
 
 ```powershell
-python tools/dna_bench.py $port block4 $private --write
+python tools/dna_bench.py $port block4 $private --write --cycles 5
 python tools/dna_bench.py $port system $private --write
 python tools/dna_bench.py $port ndef $private --write
 ```
 
+`block4` 默认执行一轮，`--cycles` 可指定 1–1000 轮。每轮写入新的随机数，回读核对后恢复原块。失败即停止，所有轮次结束后再比对卡片快照。
+
 ### 可选的 AES 发卡测试
 
-**激活槽会永久锁定该槽。启用保护改变高区权限。** 只对空白测试卡执行，先做完整备份。使用独立的本地目录，限制访问并另存密钥。密钥通过 USB 和板内串口明文传输，测试过程只适合受控环境。不要使用生产密钥。若已配置密钥，不执行 stage 或 activate。将已知 16 字节原始密钥存为私有目录下的大写 UID 加 `-slot0.key`。其他用户槽用 `--slot 1` 或 `--slot 2`。
+**激活槽会永久锁定该槽。启用保护改变高区权限。** 只对空白测试卡执行，先做完整备份。使用独立的本地目录，限制访问并另存密钥。密钥通过 USB 和板内串口明文传输，测试过程只适合受控环境。不要使用生产密钥。若该槽已配置密钥，不执行 stage 或 activate。将已知 16 字节原始密钥存为私有目录下的大写 UID 加 `-slot0.key`。其他用户槽用 `--slot 1` 或 `--slot 2`。
 
 | 动作 | 效果 |
 | --- | --- |
@@ -111,15 +115,78 @@ python tools/dna_bench.py $port protected $private --write
 python tools/dna_bench.py $port verify $private
 ```
 
+### 扩展测试
+
+`features` 读 NXP 保护区起点、访问条件、锁位、32 位功能标志，并把 Inventory Read 的前 12 块与标准读命令对比。`mask` 按 UID 低位匹配，先测 13 位、再测错一位，最后匹配全部 64 位。`quiet` 用短暂关场后的盘点和唤醒后的 UID 做交叉检查。`identity` 只读配置区 0–9，核对两种方式读取的签名。
+
+```powershell
+foreach ($op in 'features','mask','quiet','identity') {
+  python tools/dna_bench.py $port $op $private
+  if ($LASTEXITCODE -ne 0) { break }
+}
+```
+
+以下操作需要原始备份，运行时加 `--write`。不要在生产卡上运行。每条命令独立调用，如 `python tools/dna_bench.py $port multi $private --write`。
+
+| 操作 | 范围和恢复 |
+| --- | --- |
+| multi | 块 3–6 连续写随机数据，逐块验证后批量读取，写回原值再整段核对 |
+| eas | 开启报警、读取 32 字节序列和 ID、修改并恢复 ID、关闭报警后确认卡仍可读，再恢复原开关状态。EAS 开关和 ID 的原值仅在本次运行中保留 |
+| counter | 需要有效读写槽。设置 40，递增为 41，再恢复原值。跳过原值为 1 或已启用保护的卡 |
+| counter-protection | 需要有效读写槽。设置 50 和保护位 1，重新认证后递增为 51，恢复备份中的计数器和保护位。测试确认了带保护位的认证操作，没有测试无认证递增 |
+| restore-counter | 读取原始快照中的数值和保护位并重新认证恢复。数值 1 表示递增，无法直接预置为 1 |
+
+### 权限对照
+
+先完成上面的槽 0 发卡流程，再按需使用空闲槽。以下每组的 `activate` **永久锁定对应的密钥和权限**。密钥文件保存在 `$private`，应在激活前另存副本。
+
+```powershell
+python tools/dna_bench.py $port stage $private --write --commit-uid $uid --slot 1 --read-only
+python tools/dna_bench.py $port activate $private --write --commit-uid $uid --slot 1 --read-only
+python tools/dna_bench.py $port readonly $private --write --slot 1
+python tools/dna_bench.py $port stage $private --write --commit-uid $uid --slot 2 --write-only
+python tools/dna_bench.py $port activate $private --write --commit-uid $uid --slot 2 --write-only
+python tools/dna_bench.py $port writeonly $private --write --slot 2 --reader-slot 0
+```
+
+`--write-only` 指权限位 0x02。此测试先确认读取被拒绝，然后实测该槽是否可写。若拒写，会明确打印拒绝结果并用读写槽确认原值。若成功，用独立槽回读，再用受测槽恢复并复核。测试过程中断时可用槽 0 执行 `restore62`。应用层的 `protectedWriteOnly` 只检查写入应答，常规应用优先使用 `protectedWrite`。
+
+### 身份配置和永久锁定
+
+`personalize` 需要 NXP 原厂签名能通过校验，并要求身份区尚未锁定。脚本备份 CID，使用一次性测试签名密钥，临时写入测试 CID 和签名，回读验签后恢复并再次验证原厂签名。断电时可用 `restore-identity` 从同一目录的原始快照与 `original-cid.bin` 恢复。两条命令均要求 `--write --commit-uid $uid`。
+
+**以下为不可逆操作**。每个动作都需要单独输入 `python tools/dna_bench.py $port 动作名 $private --write --commit-uid $uid`。先完成所有可恢复的测试。锁定后的卡无法重复对应的写入测试。
+
+| 动作名 | 作用 |
+| --- | --- |
+| lock61 | 永久锁定块 61。回读安全状态，验证同值写入被拒绝。主机将本次锁定记录在 `block61.lock`，与原快照摘要绑定，不改动原始备份 |
+| lock-afi / lock-dsfid | 永久锁定当前 AFI 或 DSFID 并验证拒写 |
+| lock-eas | 关闭 EAS，确认报警消失，永久锁定并验证拒写 |
+| lock-identity | 校验原厂签名、CID 和配置区副本，再锁定签名及 CID |
+
+`verify` 复核公开区、系统字节、签名、计数器和各用户块的锁状态。用 `features` 另查 AFI、EAS 和 DSFID 锁位，用 `identity` 查身份区锁位，用 `mutual` 读取受保护块 62。快照不含任何密钥，也无法解除永久锁定。
+
 ### 离线回归
 
 [电脑测试](tests/native/test.cpp) 使用寄存器模型覆盖多块读取、边界、计数器防误写、NDEF 和权限检查。另将 [DnaVectors](tests/DnaVectors/DnaVectors.ino) 编译上传到 ESP32，可在无读卡板时核对 mbedTLS 认证运算和错误输入处理。固定数据仅供回归，使用 `python tools/dna_vectors.py` 和 pycryptodome 复算。
 
-## 0.2.0 验证记录
+## 实板验证记录
 
-- 四线 UART 样机用只读探测固件完成了 Inventory、Get System Information、单块读取、分批多块读取和锁状态读取。响应为 64 × 4 字节，整卡两次读取一致。
+- 最初用四线 UART 样机和只读探测固件完成了 Inventory、Get System Information、单块读取、分批多块读取和锁状态读取。响应为 64 × 4 字节，整卡两次读取一致。
 - DnaBench 与 DnaVectors 均通过 ESP32 Arduino 3.3.8 编译。DnaVectors 在 ESP32-S3 上连续通过三次。寄存器模型通过读写及错误回归。运行 `python tests/test_dna_bench.py` 可检查主机命令和备份保护。
-- 加接 RST 和 IRQ 后，DnaBench 在同一张 ICODE DNA 上通过只读检查、NXP ICODE 公钥验签、双读备份和重新核对。252 字节用户数据与首次读取一致。发卡、真实标签认证、保护区、NDEF 和系统字节写入仍待实卡验证。
+- 加接 RST 和 IRQ 后，DnaBench 在同一张 ICODE DNA 上通过只读检查、NXP ICODE 公钥验签、双读备份和重新核对。252 字节用户数据与首次读取一致。在同一块板上使用 Arduino ESP32 3.3.8 编译并测试 0.3.0。
+
+| 功能 | 本次 ICODE DNA 实测 |
+| --- | --- |
+| 盘点与读取 | 单时隙、AFI、13 和 64 位 UID 掩码、错误掩码、带 UID 的 Inventory Read、选中、复位、静默与持久静默唤醒通过 |
+| 普通写入 | 块 4 随机数、块 3–6 批量写入、AFI、DSFID 修改和恢复通过 |
+| Type 5 | 格式化、空消息、中文文本、URI、238 字节写入读取、239 字节拒绝及恢复通过 |
+| AES | 三个用户槽分别激活，标签和双向认证通过。TAM1、MAM1、MAM2 的响应头实测为 `06 A7`、`04 A7`、`00 A7`。旧版只接受首字节 00，会误报帧错误 |
+| 块 62 | 高区起点 62，条件 0x30。未认证拒读。槽 0（03）读写并恢复通过，关场后拒读。槽 1（01）读成功、写拒绝。槽 2（02）读写均被卡片拒绝，错误码 0F，槽 0 复核内容未变 |
+| 计数器 | 槽 0 和槽 2 均可预置 40、递增到 41、恢复到 0。槽 0 另测保护位 01 下 50 → 51，恢复 0 和保护位 00 |
+| EAS | 报警、ID 读写恢复、关闭和静默确认通过 |
+| 身份 | 配置区与 READ_SIGNATURE 结果一致。测试 CID 和临时签名读写、验签、恢复通过。恢复 CID 0xC000 与 NXP 签名后锁定，配置头 0xE7，NXP 验签再次通过 |
+| 永久锁 | 块 61 的锁状态为 01。AFI、DSFID、关闭状态的 EAS 依次锁定，NXP 锁位为 01 → 05 → 07，写入均被拒绝 |
 
 ## UART 启动异常与复测
 

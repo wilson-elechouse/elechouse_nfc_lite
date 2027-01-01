@@ -108,9 +108,20 @@ struct Device : NfcLiteBus {
     fifo={0};
     const U code=tx[1];
     if(code==1) {
-      assert(tx==V({0x26,1,0}) || tx==V({0x36,1,afi,0}));
+      if (tx[0]==0x26 && tx[2]) {
+        assert(tx[2]<=64 && tx.size()==size_t(3+(tx[2]+7)/8));
+        for (int i=0;i<tx[2];i++) {
+          if ((uidBytes[i/8]^tx[3+i/8])&(1u<<(i%8))) {regs[0][4]=1; return;}
+        }
+      } else assert(tx==V({0x26,1,0}) || tx==V({0x36,1,afi,0}));
       fifo.push_back(dsfid);
       fifo.insert(fifo.end(),uidBytes.begin(),uidBytes.end());
+      return;
+    }
+    if (code==0xA0) {
+      assert(tx[0]==0x66 && tx[2]==4 && tx[3]==0);
+      fifo.insert(fifo.end(),uidBytes.begin(),uidBytes.end());
+      fifo.insert(fifo.end(),image.begin()+4*tx[4],image.begin()+4*(tx[4]+tx[5]+1));
       return;
     }
     const int start=code>=0xA0 ? 3:2;
@@ -148,8 +159,12 @@ struct Device : NfcLiteBus {
         if(writes==failedWrite) { fifo={1,0x13}; break; }
         std::copy(args.begin()+1,args.end(),image.begin()+args[0]*4);
         break;
-      case 0xAB: fifo={0,limit,policy,0}; break;
-      case 0xBD: fifo.resize(33,17); break;
+      case 0xAB: fifo={0,limit,policy,0,0xFF,0x75,7,4}; break;
+      case 0xBC: regs[0][4]=1; break;
+      case 0x22: lockedBlock=true; break;
+      case 0xBD:
+        for (int i=0;i<8;i++) fifo.insert(fifo.end(),config[i].begin(),config[i].end());
+        break;
       case 0xB6: limit=args.at(0); policy=args.at(1); break;
       case 0xC0: {
         assert(args.size()==2 && !args[1]);
@@ -369,9 +384,17 @@ void dnaTests() {
   Device dev;
   dev.dna=true;
   dev.config[12][1]=dev.config[16][1]=0x81;
+  dev.config[8][0]=0x81;
+  for (int i=0;i<8;i++) for (int j=0;j<4;j++) dev.config[i][j]=17;
   NfcLite n(dev);
-  NfcLite::TagV t;
+  NfcLite::TagV t={};
   assert(n.begin() && n.iso15693_Inventory(t) && t.isIcodeDna());
+  NfcLite::TagV found,wrong=t;
+  wrong.uid[7]^=1;
+  assert(!n.iso15693_InventoryMask(found,t,65));
+  assert(n.iso15693_InventoryMask(found,t,13));
+  assert(!n.iso15693_InventoryMask(found,wrong,13) && n.lastError()==Error::NoCard);
+  assert(n.iso15693_InventoryMask(t,t,64) && t.isIcodeDna());
   NfcLiteDna d(n,t);
   NfcLite::VSystemInfo info;
   assert(d.identify(info) && info.blockSize==4 && info.blockCount==64);
@@ -385,15 +408,34 @@ void dnaTests() {
   uint8_t buf[256]={},sig[32];
   assert(d.read(0,63,buf,sizeof(buf)) && d.readSignature(sig) && sig[31]==17);
   assert(!d.read(0,63,buf,251) && !d.read(62,2,buf,sizeof(buf)));
+  assert(!d.writeCustomerId(0x1234) && d.writeCustomerId(0xC123));
+  sig[31]^=1;
+  assert(!d.lockIdentity(sig,0xC123));
+  assert(d.writeSignature(sig) && d.lockIdentity(sig,0xC123));
+  assert(!d.writeCustomerId(0xC000) && !d.writeSignature(sig));
   assert(!d.write(63,buf) && !n.iso15693_WriteSingleBlock(t,63,buf,4));
   assert(!n.iso15693_ReadMultipleBlocks(t,255,2,4,buf,256));
   assert(n.iso15693_GetMultipleBlockSecurityStatus(t,0,64,buf,64));
   dev.image[252]=1; dev.image[253]=2;
   NfcLiteDna::Counter count;
   assert(d.readCounter(count) && count.value==513 && !dev.writes);
+  assert(!d.presetCounter(10,0) && !d.lockUserBlock(63));
+  NfcLiteDna::Features features;
+  assert(d.features(features) && features.flags==0x040775FF);
+  assert(d.inventoryRead(0,12,buf,sizeof(buf)) && !d.inventoryRead(0,13,buf,sizeof(buf)));
+  assert(!d.inventoryRead(62,2,buf,sizeof(buf)) && !d.inventoryRead(0,1,buf,3));
+  uint8_t completed=9;
+  assert(!d.writeBlocks(61,3,buf,12,completed) && !completed);
+  assert(!d.writeBlocks(2,2,buf,4,completed) && !completed);
+  assert(d.stayQuietPersistent() && n.iso15693_ResetToReady(t));
   dev.lockedBlock=true;
   assert(!d.formatNdef(63) && !dev.writes);
+  assert(!d.writeBlocks(2,2,buf,8,completed) && !completed && !dev.writes);
   dev.lockedBlock=false;
+  assert(d.writeBlocks(2,2,buf,8,completed) && completed==2);
+  dev.failedWrite=dev.writes+2;
+  assert(!d.writeBlocks(2,2,buf,8,completed) && completed==1);
+  dev.failedWrite=0;
   NfcLiteDna::Record r;
   assert(d.formatNdef(63) && d.readRecord(r) && r.kind==NfcLiteDna::Record::Empty);
   assert(dev.image[0]==0xE1 && dev.image[2]==31);

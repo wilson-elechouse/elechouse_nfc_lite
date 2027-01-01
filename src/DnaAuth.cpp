@@ -70,19 +70,23 @@ bool NfcLiteDna::authenticateTag(uint8_t slot, const Key &key, const Nonce &nonc
 bool NfcLiteDna::beginMutual(uint8_t slot, const Key &key, const Nonce &nonce) {
   if (!authenticate(slot,key,nonce,true)) return close(false);
   session_=true;
+  selectionId_=n_.selectionId_;
   return true;
 }
 bool NfcLiteDna::protectedRead(uint8_t first, uint8_t count, uint8_t *data, size_t capacity) {
-  if (!session_) return bad(Error::Auth);
+  if (!authenticated()) return bad(Error::Auth);
   if (first>=63 || count>63-first) return bad(Error::Protected);
   return n_.bulkV(nullptr,0x23,first,count,4,data,capacity);
 }
-bool NfcLiteDna::protectedWrite(uint8_t block, const uint8_t *data) {
-  if (!session_) return bad(Error::Auth);
+bool NfcLiteDna::protectedWriteOnly(uint8_t block, const uint8_t *data) {
+  if (!authenticated()) return bad(Error::Auth);
   if (!data || block>=63) return bad(Error::Protected);
-  uint8_t check[4], args[5]={block};
+  uint8_t args[5]={block};
   memcpy(args+1,data,4);
-  if (!n_.commandV(nullptr,0x21,args,sizeof(args),0) ||
-      !protectedRead(block,1,check,4)) return false;
+  return n_.commandV(nullptr,0x21,args,sizeof(args),0);
+}
+bool NfcLiteDna::protectedWrite(uint8_t block, const uint8_t *data) {
+  uint8_t check[4];
+  if (!protectedWriteOnly(block,data) || !protectedRead(block,1,check,4)) return false;
   return !memcmp(check,data,4) || bad(Error::Verify);
 }

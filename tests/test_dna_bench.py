@@ -19,6 +19,7 @@ class Port:
         self.ops = []
         self.data = bytes(252)
         self.slot = "81"
+        self.lock61 = False
 
     def reset_input_buffer(self):
         self.pending.clear()
@@ -31,7 +32,7 @@ class Port:
             self.pending = [
                 "UID=" + self.uid.hex().upper(),
                 "INFO=0F,00,00,64,4,01", "COUNTER=0,00",
-                "STATUS=" + "00"*64, "SIG=" + "00"*32,
+                "STATUS=" + ("00"*61+"010000" if self.lock61 else "00"*64), "SIG=" + "00"*32,
                 "DATA=" + self.data[:4*block_count].hex().upper(),
             ]
             for slot in range(3):
@@ -39,6 +40,10 @@ class Port:
         else:
             if len(command) != 40 or command[1:9] != self.uid:
                 raise ValueError("wire layout or UID mismatch")
+            if op=="!":
+                assert command[-4:-1]==bytes([0xA9,0x35,0xD1])
+                if command[-1]==61:
+                    self.lock61=True
             if op == "L":
                 self.slot = "E7"
             if op == "E":
@@ -79,6 +84,24 @@ class TestBench(unittest.TestCase):
             run("protected", "--write")
             run("verify")
             self.assertIn("W", device.ops)
+            for command in ("features", "quiet", "mask", "identity"):
+                run(command)
+            for command in ("multi", "eas", "counter"):
+                run(command, "--write")
+            for command in ("lock61", "lock-afi", "lock-eas", "lock-dsfid"):
+                with self.assertRaises(SystemExit):
+                    run(command, "--write")
+                with self.assertRaises(SystemExit):
+                    run(command, "--commit-uid", device.uid.hex())
+            self.assertNotIn("!", device.ops)
+            snap = Path(folder, "before.snapshot").read_bytes()
+            run("lock61", "--write", "--commit-uid", device.uid.hex())
+            self.assertEqual(snap, Path(folder, "before.snapshot").read_bytes())
+            run("verify")
+            with self.assertRaises(SystemExit):
+                run("lock61", "--write", "--commit-uid", device.uid.hex())
+            with self.assertRaises(SystemExit):
+                run("block4", "--read-only", "--write")
             device.uid = bytes(8)
             with self.assertRaises(SystemExit):
                 run("restore62", "--write")

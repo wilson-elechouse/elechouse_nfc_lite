@@ -41,6 +41,7 @@ bool NfcLite::writeRegister(uint8_t reg, uint8_t value) {
   return access(reg, value, true);
 }
 void NfcLite::invalidate() {
+  ++selectionId_;
   selected_ = Card{};
   authSector_ = 0xFF;
   polling_ = false;
