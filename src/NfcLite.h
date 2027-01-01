@@ -130,6 +130,7 @@ private:
     Stage stage = Stage::Idle;
     Op op = Op::Wake;
     uint8_t data[64], size, index, framing, count, bits, irq, collision;
+    uint16_t depTicks;
     uint32_t started;
   };
   NfcLiteBus &bus_;
@@ -151,7 +152,7 @@ private:
   void startFrame(Op op, const uint8_t *data, uint8_t len, uint8_t framing = 0);
   void advance();
   void finish(Error error);
-  bool run(Op op, const uint8_t *tx, uint8_t len, uint8_t expected);
+  bool run(Op op, const uint8_t *tx, uint8_t len, uint8_t expected, uint16_t depTicks = 0);
   bool startAnti();
   bool selectPart();
   bool acceptPart();

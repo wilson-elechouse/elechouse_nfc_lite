@@ -58,6 +58,7 @@ private:
   bool owned_=false, selectedTest_=false;
   bool sameCard() const;
   uint8_t ats_[32]={},atsLength_=0,number_=0,limit_=0;
+  uint8_t fwi_=4;
   uint16_t sw_=0;
   Error error_=Error::None;
   bool fail(Error error) { error_=error; return false; }

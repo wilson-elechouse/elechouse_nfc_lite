@@ -146,7 +146,7 @@ void NfcLite::advance() {
       const uint8_t rx = (f.op == Op::Write || f.op == Op::Halt) ? 0 : tx;
       // Counts of 302 us. EEPROM programming requires a longer response window.
       const uint8_t ticks = typeV ? (f.data[1] == 0x01 ? 32 : 100)
-                                 : f.op == Op::Dep ? 180 : (f.op == Op::Write ? 32 : 16);
+                                 : f.op == Op::Dep ? uint8_t(f.depTicks) : (f.op == Op::Write ? 32 : 16);
       const uint8_t regs[] = {Cmd,Control,Tx,Rx,ReloadL,Framing,Irq,FifoLevel};
       const uint8_t vals[] = {0,0x90,tx,rx,ticks,f.framing,0x7F,0x80};
       if (!wr(regs[f.index], vals[f.index])) break;
@@ -170,7 +170,8 @@ void NfcLite::advance() {
     case Stage::Wait:
       if (!rd(Irq, f.irq)) break;
       if (!(f.irq & (auth ? 0x13 : 0x23))) {
-        if (millis() - f.started >= 65) finish(Error::Timeout);
+        const uint32_t guard = f.op == Op::Dep ? 65 + 303UL * f.depTicks / 1000 : 65;
+        if (millis() - f.started >= guard) finish(Error::Timeout);
         return;
       }
       if (!auth && (f.irq & 1) && !(f.irq & 0x20)) {
@@ -224,14 +225,18 @@ void NfcLite::advance() {
   finish(Error::Bus);
 }
 
-bool NfcLite::run(Op op, const uint8_t *tx, uint8_t len, uint8_t expected) {
+bool NfcLite::run(Op op, const uint8_t *tx, uint8_t len, uint8_t expected, uint16_t depTicks) {
   if (polling_) return fail(Error::Busy);
   if (!tx || !len || len > sizeof(frame_.data)) return fail(Error::Argument);
+  if (op == Op::Dep && !wr(ReloadH, uint8_t(depTicks >> 8))) return false;
+  frame_.depTicks = depTicks;
   startFrame(op, tx, len);
   while (frame_.stage != Stage::Done) {
     advance();
     if (frame_.stage == Stage::Wait) yield();
   }
+  // Restore the short timer for polling, Classic and NFC-V, even on RF timeout.
+  if (op == Op::Dep && !wr(ReloadH, 0)) return false;
   if (op == Op::Auth) memset(frame_.data, 0, 12);
   if (error_ != Error::None) {
     authSector_ = 0xFF;

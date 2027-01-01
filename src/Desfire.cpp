@@ -16,6 +16,9 @@ bool NfcLiteDesfire::activate(NfcLite::Card &card) {
   const uint8_t fsci=t0&15;
   if (fsci>8 || (atsLength_>1 && atsLength_<2+bool(t0&16)+bool(t0&32)+bool(t0&64)))
     return fail(Error::Protocol);
+  // TB(1) follows the optional TA(1). One SL2823 tick is about 302 us.
+  fwi_=(t0&0x20)?ats_[2+bool(t0&0x10)]>>4:4;
+  if (fwi_>14) return fail(Error::Protocol);
   static const uint8_t frameSize[]={16,24,32,40,48,64,64,64,64};
   limit_=frameSize[fsci];
   selection_=reader_.selectionId_;
@@ -39,12 +42,19 @@ bool NfcLiteDesfire::exchange(uint8_t op,const uint8_t *args,uint8_t len,uint8_t
   uint8_t n=6;
   if (len) { memcpy(tx+n,args,len); n+=len; tx[n++]=0; }
   uint8_t tail[2]={},queued=0;
+  uint8_t multiplier=1;
   for (uint8_t step=0;step<32;step++) {
-    if (!reader_.run(NfcLite::Op::Dep,tx,n,0)) return stop(Error::Transport);
+    // Use FWT or the requested WTX interval, plus a small timing margin.
+    // Allow slow first replies after a card has lost power during an operation.
+    uint32_t ticks=(uint32_t(multiplier)<<fwi_)+16;
+    if (ticks<512) ticks=512;
+    if (ticks>16400) ticks=16400;
+    if (!reader_.run(NfcLite::Op::Dep,tx,n,0,uint16_t(ticks))) return stop(Error::Transport);
+    multiplier=1;
     const uint8_t *rx=reader_.frame_.data;
     const uint8_t size=reader_.frame_.count;
     if (size==2 && rx[0]==0xF2 && rx[1]>=1 && rx[1]<=59) {
-      tx[0]=0xF2; tx[1]=rx[1]; n=2;
+      tx[0]=0xF2; tx[1]=multiplier=rx[1]; n=2;
       continue;
     }
     if (!size || size>62 || (rx[0]&0xEF)!=(0x02|number_)) return stop(Error::Protocol);

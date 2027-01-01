@@ -69,6 +69,8 @@ struct Device : NfcLiteBus {
   U uid=1;
   // Scripted on-air ISO-DEP exchanges after anticollision.
   std::vector<std::pair<V,V>> dep;
+  std::vector<unsigned> depTicks;
+  int delayIrq=0;
   Device() {
     regs[0][0x37]=0x82;
     regs[2][4]=0x31;
@@ -80,6 +82,7 @@ struct Device : NfcLiteBus {
     ++ops;
     if(fault==BUS) return false;
     v=regs[page][reg];
+    if(!page && reg==4 && delayIrq>0) { --delayIrq; v=0; }
     if(!page && reg==9) {
       assert(!fifo.empty());
       v=fifo.front(); fifo.erase(fifo.begin());
@@ -189,6 +192,8 @@ struct Device : NfcLiteBus {
     if(dna) { dnaCommand(tx); return; }
     if(fault==BAD_SAK && !dep.empty() && tx[0]!=0x52 && tx[0]!=0x93 && tx[0]!=0x95) {
       assert(dep.front().first==tx);
+      if(tx[0]!=0xE0) depTicks.push_back((unsigned(r[0x2C])<<8)|r[0x2D]);
+      if(tx[0]==0xF2) delayIrq=120; // A long response to the echoed WTX.
       fifo=dep.front().second;
       dep.erase(dep.begin());
       if(fifo.empty()) r[4]=1;
@@ -508,6 +513,8 @@ void desfireTests() {
   };
   size_t count=0;
   assert(d.listApplications(ids,6,count) && count==1 && ids[2]==3);
+  assert((dev.depTicks==std::vector<unsigned>{512,512,512,512,784,512}));
+  assert(!dev.regs[0][0x2C] && !dev.delayIrq);
   assert(!d.deleteTestApplication(proof) && !d.writeTestData(1,0,buf,4));
   assert(!d.readData(1,0,buf,0) && !d.readData(1,0xFFFFFF,buf,4));
   auto create=[&](U pcb,U status,bool low=false) {
@@ -576,10 +583,21 @@ void desfireTests() {
   frame({2,0x90,0x6A,0,0,0},{2,1,2,3,0x91,0});
   assert(!d.listApplications(ids,2,count) && d.lastError()==NfcLiteDesfire::Error::Capacity);
   start();
+  frame({2,0x90,0x6A,0,0,0},{});
+  assert(!d.listApplications(ids,6,count) && d.lastError()==NfcLiteDesfire::Error::Transport);
+  assert(!dev.regs[0][0x2C]);
+  start();
   assert(reader.inRelease() && !d.listApplications(ids,6,count));
   assert(d.lastError()==NfcLiteDesfire::Error::Inactive);
   frame({0xE0,0x50},{2,0x75});
   assert(!d.activate(c) && dev.dep.empty());
+  frame({0xE0,0x50},{3,0x25,0xF1});
+  assert(!d.activate(c) && dev.dep.empty());
+  frame({0xE0,0x50},{3,0x25,0xA1});
+  assert(d.activate(c));
+  frame({2,0x90,0x6A,0,0,0},{2,0x91,0});
+  assert(d.listApplications(ids,6,count) && !count && dev.depTicks.back()==1040);
+  assert(!dev.regs[0][0x2C] && dev.dep.empty());
   puts("PASS DESFire / ISO-DEP / WTX / file I/O / temporary application guards");
 }
 int main() {
