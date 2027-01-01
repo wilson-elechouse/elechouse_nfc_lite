@@ -148,41 +148,77 @@ bool accessTag(int cmd,Dna &d,const Tag &tag,const Request &q) {
     default: return false;
   }
 }
+// EVT3 header H8.8 -> RST and H8.7 -> IRQ. Set either to -1 if unwired.
+// GPIO10 is the ESP TX. Fit R14 on the reader to hold RX high in ROM mode.
+constexpr int RST_PIN=5;
+constexpr int IRQ_PIN=4;
+void holdReader() {
+  if (RST_PIN<0) return;
+  pinMode(RST_PIN,OUTPUT_OPEN_DRAIN);
+  digitalWrite(RST_PIN,LOW);
+  delay(15);
+}
+void releaseReader() {
+  if (RST_PIN>=0) {
+    digitalWrite(RST_PIN,HIGH);
+    pinMode(RST_PIN,INPUT); // R6 pulls NRSTPD high
+  }
+  delay(40);
+  while (Serial1.available()) Serial1.read();
+}
 void setup() {
-  Serial.begin(115200);
-  Serial.setTimeout(2500);
+  holdReader();
   pinMode(10,INPUT_PULLUP);
   pinMode(13,INPUT_PULLUP);
-  delay(50);
+  if (IRQ_PIN>=0) pinMode(IRQ_PIN,INPUT_PULLUP);
+  Serial.begin(115200);
+  Serial.setTimeout(2500);
   Serial1.begin(9600,SERIAL_8N1,13,10);
-  delay(40);
+  delay(10);
+  releaseReader();
   rgbLedWrite(48,0,0,0);
 }
-bool linkReady() {
-  // Never start a register write sequence on a link returning invalid bytes.
-  // Transactions in this example always end on page 0.
-  uint8_t first=0, second=0;
-  if (bus.read(0x37,first) && bus.read(0x37,second) &&
-      first==second && first==0x82) return true;
-  Serial.println("Check UART and cycle reader power");
-  return false;
+bool probeLink() {
+  uint8_t a=0, b=0, page=0xFF, speed=0;
+  bool ok=bus.read(0x37,a) && bus.read(0x37,b) && a==0x82 && b==a &&
+          bus.read(0x3F,page) && page==0 && bus.read(0x1F,speed) && speed==0xEB;
+  Serial.printf("UART=%d version=%02X/%02X page=%02X speed=%02X\n",ok,a,b,page,speed);
+  return ok;
 }
-
+bool linkReady() {
+  if (probeLink()) return true;
+  if (RST_PIN<0) return false;
+  // Only recover at the command boundary. Never replay a card write.
+  holdReader();
+  releaseReader();
+  Serial.println("Reader reset");
+  return probeLink();
+}
+bool inventory(Tag &tag,bool checkIrq) {
+  if (!checkIrq || IRQ_PIN<0) return nfc.iso15693_Inventory(tag);
+  if (!nfc.setIRQ(true)) return false;
+  int idle=digitalRead(IRQ_PIN);
+  bool found=nfc.iso15693_Inventory(tag);
+  int active=digitalRead(IRQ_PIN);
+  const auto error=nfc.errorName();
+  if (!nfc.setIRQ(false)) return false;
+  Serial.printf("IRQ=%d/%d/%d inventoryStatus=%s\n",idle,active,digitalRead(IRQ_PIN),error);
+  return found;
+}
 void loop() {
   int cmd=Serial.read();
-  if (cmd<=0 || !strchr("iKLTSEDMWXABNYU",cmd)) { delay(2); return; }
+  if (cmd<=0 || !strchr("piKLTSEDMWXABNYU",cmd)) { delay(2); return; }
+  if (cmd=='p') {
+    Serial.printf("DONE=%d\n",linkReady());
+    return;
+  }
   Request q={};
   rgbLedWrite(48,0,0,0);
   bool valid=cmd=='i' || Serial.readBytes((uint8_t*)&q,sizeof(q))==sizeof(q);
   Tag tag;
   const bool linkedAtStart=valid && linkReady();
   bool pass=linkedAtStart && step("begin",nfc.begin()) &&
-            step("inventory",nfc.iso15693_Inventory(tag)) && tag.isIcodeDna();
-  if (!pass) {
-    uint8_t version=0;
-    bool linked=nfc.readRegister(0x37,version);
-    Serial.printf("link=%d version=%02X RXidle=%d\n",linked,version,digitalRead(13));
-  }
+            step("inventory",inventory(tag,cmd=='i')) && tag.isIcodeDna();
   if (pass) {
     Dna d(nfc,tag);
     pass=accessTag(cmd,d,tag,q);

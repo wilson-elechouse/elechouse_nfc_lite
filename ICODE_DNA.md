@@ -1,6 +1,18 @@
 # ICODE DNA（SL2S6002）与 ISO 15693
 
-适用于 ESP32-S3 SuperMini + SL2823，保持 UART 四线接法，USB 115200、Serial1 9600 8N1，RX GPIO13、TX GPIO10。测试固件 [DnaBench](examples/DnaBench/DnaBench.ino) 上电等待命令。只读检查可以直接在串口监视器中发送小写 `i`。GPIO48 绿灯表示最后一条命令成功，失败熄灭。
+[DnaBench](examples/DnaBench/DnaBench.ino) 默认用于 ESP32-S3 SuperMini 和 SL2823 EVT3 的 UART 模式。USB 串口为 115200，Serial1 为 9600 8N1。
+
+| SL2823 | ESP32-S3 | 作用 |
+| --- | --- | --- |
+| 3V3、GND | 3V3、GND | 共地供电 |
+| RX（H8.3） | GPIO10 TX | 主控发送，空闲高电平 |
+| TX | GPIO13 RX | 主控接收 |
+| NRSTPD / RST（H8.8） | GPIO5 | 开漏拉低复位，释放后由板上 R6 上拉 |
+| IRQ（H8.7） | GPIO4 | 仅作输入，低电平有效 |
+
+未接 RST 或 IRQ 时，将对应的 `RST_PIN` 或 `IRQ_PIN` 设为 `-1` 后重新编译。四线连接时两项均设为 `-1`，不具备硬件复位恢复功能。下方最小示例仅使用四线。
+
+DnaBench 上电等待命令。发送小写 `p` 只检查串口，正常返回 `UART=1 version=82/82 page=00 speed=EB` 和 `DONE=1`。发送小写 `i` 只读检查卡片，接好 IRQ 时可观察到 `IRQ=1/0/1`（盘点前、盘点完成、关闭中断后）。GPIO48 绿灯表示最近一次卡片操作成功，失败熄灭。`p` 不改变指示灯。
 
 ## 最小只读示例
 
@@ -105,6 +117,22 @@ python tools/dna_bench.py $port verify $private
 
 ## 0.2.0 验证记录
 
-- 当前四线 UART 样机用只读探测固件完成了 Inventory、Get System Information、单块读取、分批多块读取和锁状态读取。响应为 64 × 4 字节，整卡两次读取一致。
+- 四线 UART 样机用只读探测固件完成了 Inventory、Get System Information、单块读取、分批多块读取和锁状态读取。响应为 64 × 4 字节，整卡两次读取一致。
 - DnaBench 与 DnaVectors 均通过 ESP32 Arduino 3.3.8 编译。DnaVectors 在 ESP32-S3 上连续通过三次。寄存器模型通过读写及错误回归。运行 `python tests/test_dna_bench.py` 可检查主机命令和备份保护。
-- 后续测试中模块 UART 应答异常。DnaBench 要求连续两次读到本板版本 0x82 才继续。异常时请将模块与主控一起断电后重新上电。签名、发卡、真实标签认证、保护区、NDEF 和系统字节写入仍待实卡验证。主机模拟和固定向量测试不能证明上述实卡流程已经通过。
+- 加接 RST 和 IRQ 后，DnaBench 在同一张 ICODE DNA 上通过只读检查、NXP ICODE 公钥验签、双读备份和重新核对。252 字节用户数据与首次读取一致。发卡、真实标签认证、保护区、NDEF 和系统字节写入仍待实卡验证。
+
+## UART 启动异常与复测
+
+在这块 EVT3 样机上，ESP32-S3 进入 ROM 下载模式再返回时，读卡板有时无法在 9600 波特率下应答。只执行 `esptool --chip esp32s3 --port COM8 --no-stub read-mac` 即可复现，不需要写 Flash，也不需要初始化射频或操作卡片。对照结果如下。
+
+| 条件 | 结果 |
+| --- | --- |
+| 仅执行 `ESP.restart()` | 10 次均正常 |
+| 下载模式返回，未自动复位模块，连续复测 6 次 | 6 次均失联，单独复位模块后全部恢复 |
+| 暂停 GPIO10 输出 1.5 秒，关闭内部上拉 | 每轮记录 8,860–55,823 个下降沿，10 次中 6 次失联 |
+| 同样暂停输出，启用内部上拉 | 每轮均为 0 个下降沿，10 次均正常 |
+| 新版 DnaBench 在启动时复位模块，再重复下载模式测试 | 连续 6 次 `p` 均通过 |
+
+实测支持 GPIO10 停止驱动期间模块 RX 悬空、产生干扰这一解释。尚未直接捕获下载期间模块收到的字节。EVT3 的 R14 默认不装，建议在 R14 焊接 4.7–10 kΩ 电阻，将模块 RX 上拉到 3.3 V。也可在 GPIO10 与 3.3 V 之间外接同值电阻。以上对照使用 ESP32 内部上拉，外接电阻效果尚待实板复测。程序内上拉在应用启动之后才生效。
+
+DnaBench 启动时先把 RST 拉低至少 15 ms，等 UART 就绪再释放，等待 40 ms 后开始工作。每条命令前连续两次核对版本 0x82，再核对页号 0 和速率寄存器 0xEB。异常时只复位模块一次并重查，仍失败就停止，不自动重发写卡命令。IRQ 用于观察盘点状态，串口恢复无需 IRQ。
