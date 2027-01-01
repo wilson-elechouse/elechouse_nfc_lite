@@ -1,24 +1,28 @@
-# 测试与复现
+# Building and testing NFC Lite
 
-## 在电脑上测试
+Run commands from the repository root. See the [wiring table](README.md#quick-start-over-uart) before connecting the reader. For ISO 15693 and ICODE DNA, use the [DNA bench guide](ICODE_DNA.md).
 
-从仓库顶层执行。测试通过自带的寄存器、总线和测试卡模型运行，不需要读卡器。保留 assert，不要定义 NDEBUG。
+## Host tests
+
+The native suite uses register, transport and tag models. No reader is required. Keep assertions enabled and leave `NDEBUG` undefined.
 
 ```sh
 c++ -std=c++17 -Wall -Wextra -Itests/native -Isrc src/*.cpp tests/native/test.cpp -o test
 ./test
 ```
 
-Windows 的 Visual Studio x64 开发人员 PowerShell 也可以直接运行。
+In a Visual Studio x64 Developer PowerShell, use the following commands.
 
 ```powershell
 cl.exe /std:c++17 /utf-8 /EHsc /nologo /W4 /Itests/native /Isrc src/*.cpp tests/native/test.cpp /Fe:test.exe
 .\test.exe
 ```
 
-## ESP32-S3 SuperMini 实板
+To test the DNA host tool's backup and write checks, install pyserial with `python -m pip install pyserial` and run `python tests/test_dna_bench.py`.
 
-使用 [README 接线](README.md)，读卡器和测试卡之间保持稳定。以下 PowerShell 命令从仓库顶层执行。需要 Arduino CLI、ESP32 Arduino Core、Python 3 和 pyserial。按本机情况修改 CLI 路径、串口和备份目录。上传会覆盖主控中的程序。
+## ESP32-S3 SuperMini
+
+Install Arduino CLI, the Arduino ESP32 core, Python 3 and pyserial. Adjust the CLI path, serial port and backup directory for your machine. **Uploading replaces the program on the ESP32.** Close the serial monitor before running the Python tools.
 
 ```powershell
 $cli = 'D:\GreenSoftware\Arduino_cli\arduino-cli.exe'
@@ -33,11 +37,11 @@ python tools/s50_bench.py $port inspect
 python tools/s50_bench.py $port power
 ```
 
-关掉串口监视器后再执行 Python 脚本。`inspect` 使用出厂测试密钥做只读检查。`power` 需要有卡，以便在两次唤醒之后重新寻卡。这里的 LPCD 由主控定时退出，仅验证校准、配置和退出流程。实际检卡中断另用 `LPCDIRQ` 示例测试。
+`inspect` performs read-only checks with the factory test keys. Keep a single S50 tag in place for `power` so that the reader can find it after both wake-ups. The host exits low-power card detection (LPCD) on a timer in this test. Use the [LPCDIRQ sketch](examples/LPCDIRQ/LPCDIRQ.ino) to check a physical detection interrupt separately.
 
-### 可恢复的写卡回归
+### S50 write and recovery tests
 
-**下列命令只适用于可覆盖的 S50 测试卡。** 先读 [NDEF 操作说明](README.md#s50-ndef-范围)。暂停其他写卡程序。只放一张卡。每条命令成功后再执行下一条。备份文件放在仓库之外，每张卡用不同的文件名。
+**Use a disposable S50 test card.** Read the [S50 NDEF requirements](README.md#s50-ndef) first. Stop other writers and keep the tag and power stable. Store each backup outside the repository in a separate file. Run each command individually and continue only after success.
 
 ```powershell
 $save = Join-Path $HOME 'test-card.snapshot'
@@ -47,25 +51,23 @@ python tools/s50_bench.py $port ndef $save --write
 python tools/s50_bench.py $port verify $save
 ```
 
-- `backup` 连续两次读取并比对，创建文件后回读核对。文件共 120 字节，依次是 UID 长度、右侧补零的 7 字节 UID、块 1–7 的 112 字节。原文件不会被覆盖。
-- `block4` 写入 16 字节随机数、回读、写回原数据。`ndef` 在核对已保存的快照后，执行格式化、空记录检查、中文文本及 URI 回读，并尝试恢复原配置。两项写测试完成后，主机都会另读一次快照。
-- `verify` 独立比较 UID 和 7 个块。Key A 在卡片读取时会被屏蔽，校验方式为使用原 Key A 实际认证。
-- 若写入期间断电或移卡，保留原文件，放回同一张卡并先检查串口日志。只有在确认该快照属于此卡并允许覆盖块 1–7 时，才执行 `python tools/s50_bench.py $port restore $save --write`。恢复程序不处理未知密钥或其他访问配置。恢复失败后请停止写入。
+- `backup` reads twice, compares the results, creates a new file and checks it by reading it back. It will not overwrite an existing file. The 120-byte file contains the UID length, the UID padded on the right to seven bytes, and 112 bytes from blocks 1–7.
+- `block4` writes 16 random bytes, reads them back and restores the original data. `ndef` checks the saved snapshot, formats the card, checks an empty record, tests Chinese UTF-8 text and a URI, then attempts to restore the original layout. The host takes another snapshot after each write test.
+- `verify` compares the UID and all seven blocks independently. Since the tag masks Key A, the reader validates it by authenticating with the original key.
+- After an interruption, keep the file, present the same card and inspect the serial log. When the snapshot matches the card and you can overwrite blocks 1–7, run `python tools/s50_bench.py $port restore $save --write`. Recovery cannot handle unknown keys or unrelated access configurations. Stop writing if recovery fails.
 
-### 持续读写
+### Repeated write test
 
-将上面的 `$sketch` 改为 `examples/VerifyLoop` 后重新编译上传。115200 串口发送小写 `w`，观察每轮 `compare=1 restored=1`，发送 `s` 停止并检查 `read only`。上电时默认只读。需要重新比对备份时再烧录 S50Bench 并执行 verify。
+Change `$sketch` to `examples/VerifyLoop` and compile and upload again. It starts in read-only mode. At 115200 baud, send lowercase `w`. Each successful round reports `compare=1 restored=1`. Send `s` to stop and confirm `read only`. Upload S50Bench again to compare the card with your backup using `verify`.
 
-## S50 版本验证范围（0.1.0）
+## S50 test coverage in 0.1.0
 
-| 环境 | 已检查 |
+| Environment | Checks performed |
 | --- | --- |
-| ESP32 Arduino Core 3.3.8，4 MB Flash，2 MB PSRAM | ReadUID、S50Bench、VerifyLoop、LPCDIRQ 四个示例均通过编译 |
-| 四线 UART，SL2823 版本 0x82，单张 S50 | FIFO、复位、场开关、增益、4 字节 UID、ATQA 04 00、SAK 08、分步选卡、HLTA 后 REQA、单卡枚举、A 优先轮询、原始读帧、Key A、扇区读取 |
-| 同一张 S50 | 连续 8 轮不同随机数的写入比对与恢复、停止后只读。MAD1、Key B、空记录、中文文本、URI、两扇区恢复、原始备份比对 |
-| 四线低功耗流程 | 中断寄存器、软件掉电后唤醒寻卡、LPCD 校准与定时退出后寻卡 |
-| Windows MSVC，寄存器模型 | UART 回显及超时、SPI 指令字与 CS、I²C 地址及错误、7/10 字节级联、双卡碰撞、错误注入、4K 扇区边界、NFC-V 及 A/V 切换、IRQ 标志、校准失败、NDEF 容量和权限边界、5 个写入点各模拟拒写与应答丢失 |
+| ESP32 Arduino core 3.3.8, 4 MB flash, 2 MB PSRAM | Compiled ReadUID, S50Bench, VerifyLoop and LPCDIRQ |
+| Four-wire UART, SL2823 version 0x82, one S50 | FIFO, reset, field control, gain, four-byte UID, ATQA 04 00, SAK 08, cooperative selection, REQA after HLTA, single-card enumeration, Type A first polling, raw reads, Key A and sector reads |
+| Same S50 | Eight rounds of distinct random writes, comparisons and restores. Read-only mode after stopping. MAD1, Key B, empty records, Chinese text, URI, two-sector recovery and comparison against the original snapshot |
+| Four-wire power tests | Interrupt registers, polling after software power-down and wake-up, LPCD calibration and polling after timed exit |
+| Windows MSVC register model | UART echo and timeout, SPI command byte and CS, I²C address and error handling, 7- and 10-byte UID cascades, two-card collisions, fault injection, 4K sector boundaries, NFC-V and A/V switching, IRQ flags, calibration failures, NDEF capacity and permissions, rejected writes and lost acknowledgments at five format steps |
 
-当前版本的 ICODE DNA 测试另见 [ICODE_DNA.md](ICODE_DNA.md)。
-
-0.1.0 未做 SPI、I²C 实板测试，未接 IRQ 线，未测静态电流或移卡唤醒率。多卡、长 UID、NFC-V 在此版本中仅做软件测试。NDEF 使用本库和数据布局测试，未做手机或第三方读卡器互操作测试。
+The 0.1.0 hardware tests used UART without an IRQ wire. SPI and I²C were tested with software models. Multiple cards, long UIDs and NFC-V were also model-only in that release. Standby current, wake-up rate on tag removal, and interoperability with phones or third-party readers were not measured. See [later ICODE DNA hardware tests](ICODE_DNA.md#hardware-test-results) for NFC-V and physical IRQ coverage.

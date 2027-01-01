@@ -4,7 +4,7 @@
 #include <NfcLiteI2C.h>
 
 NfcLiteUART uart(Serial1);
-NfcLiteSPI spi(SPI, 5); // example CS pin
+NfcLiteSPI spi(SPI, 5); // Example CS only. Choose a free GPIO if GPIO5 is wired to RST.
 NfcLiteI2C i2c(Wire);
 // Select one transport and its matching begin() calls below.
 NfcLite reader(uart);

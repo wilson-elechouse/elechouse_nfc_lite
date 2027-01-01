@@ -292,8 +292,8 @@ bool accessTag(int cmd,Dna &d,const Tag &tag,const Packet &q) {
     default: return false;
   }
 }
-// EVT3 header H8.8 -> RST and H8.7 -> IRQ. Set either to -1 if unwired.
-// GPIO10 is the ESP TX. Fit R14 on the reader to hold RX high in ROM mode.
+// RST is U2.8 or H8.8. IRQ is U2.1 or H8.7. Set either GPIO to -1 if unwired.
+// GPIO10 is the ESP TX. R14 (10 kOhm to 3V3) holds module RX high in ROM mode.
 constexpr int RST_PIN=5;
 constexpr int IRQ_PIN=4;
 void holdReader() {
