@@ -1,5 +1,6 @@
 #include "NfcLite.h"
 #include "NfcLiteDna.h"
+#include "NfcLiteDesfire.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
 #include "NfcLiteNdef.h"
@@ -66,6 +67,8 @@ struct Device : NfcLiteBus {
   int levels=1, halted=0, sector=-1;
   bool multi=false, keyB=false, typeV=false, dropResetEcho=false;
   U uid=1;
+  // Scripted on-air ISO-DEP exchanges after anticollision.
+  std::vector<std::pair<V,V>> dep;
   Device() {
     regs[0][0x37]=0x82;
     regs[2][4]=0x31;
@@ -184,6 +187,13 @@ struct Device : NfcLiteBus {
     if(fault==TIMEOUT) { r[4]=0; return; }
     if(fault==FIFO_OVER) { fifo.resize(65); return; }
     if(dna) { dnaCommand(tx); return; }
+    if(fault==BAD_SAK && !dep.empty() && tx[0]!=0x52 && tx[0]!=0x93 && tx[0]!=0x95) {
+      assert(dep.front().first==tx);
+      fifo=dep.front().second;
+      dep.erase(dep.begin());
+      if(fifo.empty()) r[4]=1;
+      return;
+    }
     if(tx==V{0x26,1,0}) {
       assert(regs[1][16]==0x22 && r[0x12]==0x82);
       if(!typeV) { r[4]=1; return; }
@@ -466,7 +476,114 @@ void dnaTests() {
   assert(!d.read(62,1,buf,4) && n.lastError()==Error::Nack);
   puts("PASS ICODE DNA / system / paging / counter guard / Type 5 / slot and protection gates");
 }
+void desfireTests() {
+  Device dev;
+  dev.levels=2;
+  dev.fault=Device::BAD_SAK;
+  NfcLite reader(dev);
+  NfcLiteDesfire d(reader);
+  Card c;
+  assert(reader.begin());
+  auto frame=[&](V tx,V rx) {dev.dep.push_back({tx,rx});};
+  auto start=[&]() {
+    frame({0xE0,0x50},{6,0x75,0x77,0x81,2,0x80});
+    assert(d.activate(c) && d.maxPayload()==55 && c.length==7);
+  };
+  start();
+  frame({2,0x90,0x60,0,0,0},{2,4,1,1,1,0,26,5,0x91,0xAF});
+  frame({3,0x90,0xAF,0,0,0},{3,4,1,1,1,4,26,5,0x91,0xAF});
+  frame({2,0x90,0xAF,0,0,0},{2,1,2,3,4,5,6,7,8,9,10,11,12,13,14,0x91,0});
+  NfcLiteDesfire::Version v;
+  assert(d.getVersion(v) && v.is8K() && v.production[13]==14);
+  // One WTX followed by two ISO-DEP I-blocks, including a split status word.
+  frame({3,0x90,0x6A,0,0,0},{0xF2,3});
+  frame({0xF2,3},{0x13,1,2,3,0x91});
+  frame({0xA2},{2,0});
+  U ids[6]={},aid[]={6,5,4},buf[4]={};
+  auto proof=[](const U *challenge,U *token,U *expected) {
+    assert(challenge[0]==8);
+    memset(token,7,16);
+    memset(expected,1,8);
+    return true;
+  };
+  size_t count=0;
+  assert(d.listApplications(ids,6,count) && count==1 && ids[2]==3);
+  assert(!d.deleteTestApplication(proof) && !d.writeTestData(1,0,buf,4));
+  assert(!d.readData(1,0,buf,0) && !d.readData(1,0xFFFFFF,buf,4));
+  auto create=[&](U pcb,U status,bool low=false) {
+    frame({pcb,0x90,0x5A,0,0,3,0,0,0,0},{pcb,0x91,0});
+    frame({U(pcb^1),0x90,0x45,0,0,0},{U(pcb^1),15,1,0x91,0});
+    frame({pcb,0x90,0x6E,0,0,0},{pcb,64,U(low?0:1),0,0x91,0});
+    if(!low) frame({U(pcb^1),0x90,0xCA,0,0,5,6,5,4,15,1,0},{U(pcb^1),0x91,status});
+  };
+  create(3,0,true);
+  assert(!d.createTestApplication(aid) && d.lastError()==NfcLiteDesfire::Error::Capacity);
+  create(2,14);
+  assert(!d.createTestApplication(aid) && d.status()==0x910E);
+  assert(!d.hasTestApplication() && !d.deleteTestApplication(proof));
+  create(2,0xDE);
+  assert(!d.createTestApplication(aid) && d.status()==0x91DE && !d.hasTestApplication());
+  create(2,0);
+  assert(d.createTestApplication(aid) && d.hasTestApplication());
+  assert(!d.createTestFile(1,4) && !d.createTestApplication(aid));
+  frame({2,0x90,0x5A,0,0,3,6,5,4,0},{2,0x91,0});
+  assert(d.selectApplication(aid));
+  frame({3,0x90,0xCD,0,0,7,1,0,0xEE,0xEE,4,0,0,0},{3,0x91,0});
+  assert(d.createTestFile(1,4));
+  const U data[]={9,8,7,6};
+  frame({2,0x90,0x3D,0,0,11,1,0,0,0,4,0,0,9,8,7,6,0},{2,0x91,0});
+  assert(d.writeTestData(1,0,data,4));
+  frame({3,0x90,0xBD,0,0,7,1,0,0,0,4,0,0,0},{3,9,8,0x91,0xAF});
+  frame({2,0x90,0xAF,0,0,0},{2,7,6,0x91,0});
+  assert(d.readData(1,0,buf,4) && !memcmp(data,buf,4));
+  frame({3,0x90,0x5A,0,0,3,1,2,3,0},{3,0x91,0});
+  assert(d.selectApplication(ids) && !d.writeTestData(1,0,data,4));
+  dev.uid=10;
+  start();
+  assert(!d.deleteTestApplication(proof) && d.hasTestApplication());
+  dev.uid=1;
+  start();
+  auto authenticate=[&](U last) {
+    frame({2,0x90,0x5A,0,0,3,6,5,4,0},{2,0x91,0});
+    frame({3,0x90,0x0A,0,0,1,0,0},{3,8,7,6,5,4,3,2,1,0x91,0xAF});
+    V tx={2,0x90,0xAF,0,0,16};
+    tx.insert(tx.end(),16,7);
+    tx.push_back(0);
+    frame(tx,{2,1,1,1,1,1,1,1,last,0x91,0});
+  };
+  authenticate(0);
+  assert(!d.deleteTestApplication(proof) && d.lastError()==NfcLiteDesfire::Error::Auth);
+  assert(d.hasTestApplication() && dev.dep.empty());
+  start();
+  authenticate(1);
+  frame({3,0x90,0xDA,0,0,3,6,5,4,0},{3,0x91,0});
+  assert(d.deleteTestApplication(proof) && !d.hasTestApplication() && !d.deleteTestApplication(proof));
+  NfcLiteDesfire::NdefInfo info;
+  auto type4=[&](U hi) {
+    frame({2,0x90,0xBD,0,0,7,1,0,0,0,15,0,0,0},
+          {2,0,15,32,0,59,0,52,4,6,0xE1,4,30,0,0,0,0x91,0});
+    frame({3,0x90,0xBD,0,0,7,2,0,0,0,2,0,0,0},{3,hi,5,0x91,0});
+  };
+  type4(0);
+  assert(d.ndefInfo(info) && info.isoFile==0xE104 && info.size==7680 && info.length==5);
+  type4(30);
+  assert(!d.ndefInfo(info) && d.lastError()==NfcLiteDesfire::Error::Protocol);
+  // Wrong block number poisons this session. No implicit replay.
+  frame({2,0x90,0x6A,0,0,0},{3,0x91,0});
+  assert(!d.listApplications(ids,6,count) && d.lastError()==NfcLiteDesfire::Error::Protocol);
+  assert(!d.listApplications(ids,6,count) && d.lastError()==NfcLiteDesfire::Error::Inactive);
+  start();
+  frame({2,0x90,0x6A,0,0,0},{2,1,2,3,0x91,0});
+  assert(!d.listApplications(ids,2,count) && d.lastError()==NfcLiteDesfire::Error::Capacity);
+  start();
+  assert(reader.inRelease() && !d.listApplications(ids,6,count));
+  assert(d.lastError()==NfcLiteDesfire::Error::Inactive);
+  frame({0xE0,0x50},{2,0x75});
+  assert(!d.activate(c) && dev.dep.empty());
+  puts("PASS DESFire / ISO-DEP / WTX / file I/O / temporary application guards");
+}
 int main() {
+  desfireTests();
   dnaTests();
   transports();
   classic();

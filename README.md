@@ -1,6 +1,6 @@
 # ELECHOUSE NFC Lite
 
-Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50) and ISO 15693 tags, work with NDEF records, and use AES authentication with [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
+Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [DESFire](DESFIRE.md) and ISO 15693 tags, work with NDEF records, and use AES authentication with [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
 
 [Examples](#examples) · [API guide](#api-guide) · [S50 NDEF](#s50-ndef) · [ICODE DNA](ICODE_DNA.md) · [Build and test](TESTING.md)
 
@@ -21,7 +21,7 @@ Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read 
 | SCK / ADR1 | Leave open for UART | 5 | 1 |
 | MOSI / ADR0 | Leave open for UART | 6 | 2 |
 
-The four-wire examples use the first four rows. [DnaBench](examples/DnaBench/DnaBench.ino) also uses RST and IRQ by default. The two connector layouts have different pin assignments, including **power and ground**. Check the connector and silkscreen before applying power.
+The four-wire examples use the first four rows. [DnaBench](examples/DnaBench/DnaBench.ino) and [DesfireBench](examples/DesfireBench/DesfireBench.ino) also configure RST and IRQ by default. The two connector layouts have different pin assignments, including **power and ground**. Check the connector and silkscreen before applying power.
 
 ### Read a Type A UID
 
@@ -73,6 +73,7 @@ The revised EVT3 assembly fits **R14, 10 kΩ to 3.3 V**, on SL2823 pin 24. Earli
 | [ReadUID](examples/ReadUID/ReadUID.ino) | Runs the self-test and prints Type A or ISO 15693 identification data. Read-only. |
 | [VerifyLoop](examples/VerifyLoop/VerifyLoop.ino) | Starts read-only. Send `w` to bind to one UID and repeatedly save block 4, write random data, compare it and restore the block. Send `s` to stop. The LED turns green on success. A missing or different tag or a failed comparison stops writes and turns the LED off. |
 | [DnaBench](examples/DnaBench/DnaBench.ino) | Waits for commands. Supports backups, signatures, Type 5 NDEF, counters, EAS and optional AES provisioning. See the [DNA guide](ICODE_DNA.md). |
+| [DesfireBench](examples/DesfireBench/DesfireBench.ino) | Inspects DESFire cards, checksums public files and reads Type 4 NDEF metadata. The optional [host test](DESFIRE.md) uses a disposable application and can consume free memory even after deletion. |
 | [S50Bench](examples/S50Bench/S50Bench.ino) | Works with the [Python tool](tools/s50_bench.py) for diagnostics, backups, block 4 tests, NDEF, recovery and power tests. Waits for commands. |
 | [LPCDIRQ](examples/LPCDIRQ/LPCDIRQ.ino) | Requires IRQ. Calibrates with no tag present, waits for an interrupt or timeout, leaves low-power card detection and polls again. |
 
@@ -91,7 +92,8 @@ See [NfcLite.h](src/NfcLite.h), [NfcLiteNdef.h](src/NfcLiteNdef.h) and [NfcLiteD
 | Enumerate Type A cards | `listCards(cards, capacity)` follows collision bits and uses HLTA and REQA. Check errors even if it returns some cards. Enumerated cards are halted. Reselect and compare UIDs before use. Identical UIDs cannot distinguish two cards. |
 | Authenticate S50 | Use `authenticate(block, Key::A, key)` or `Key::B`, or `mifareclassic_AuthenticateBlock(uid, length, block, keyNumber, key)` with 0 for A and 1 for B. Supply a known six-byte key. Reselect and check the UID when changing sectors. |
 | Access S50 blocks | `mifareclassic_ReadDataBlock` and `mifareclassic_WriteDataBlock` use absolute blocks 0–63 and 16-byte buffers. `readSector` reads the three data blocks of an authenticated sector. `writeVerified` checks both ACKs and reads back. Normal writes reject sector 0 and all sector trailers. Geometry helpers cover 4K boundaries. Read/write support is limited to S50. |
-| Exchange raw frames | `transceive` exchanges one byte-aligned Type A frame of up to 64 bytes with optional hardware CRC. Authenticate again afterward. Raw frames bypass block write guards. ISO-DEP chaining, PN532 host commands, SAM and card emulation are outside the scope of this library. |
+| Exchange raw frames | `transceive` exchanges one byte-aligned Type A frame of up to 64 bytes with optional hardware CRC. Authenticate again afterward. Raw frames bypass block write guards. PN532 host commands, SAM and card emulation are outside the scope of this library. |
+| Inspect DESFire | [NfcLiteDesfire](DESFIRE.md) supports ISO-DEP activation, chained responses, version and memory queries, applications, file settings, plain reads and Type 4 metadata. |
 | Use NFC-V | Single-slot inventory, UID masks, AFI filtering, system information, verified writes, batched reads, security status, AFI/DSFID, Select, Stay Quiet and Reset to Ready. UIDs are stored with E0 first. Standard block commands use 8-bit addresses, 1–32 bytes per block and Option=0. |
 | Use ICODE DNA | Read or write user memory, counters, EAS, identity data and Type 5 NDEF. ESP32 supports tag and mutual authentication. Review the [provisioning and permanent lock warnings](ICODE_DNA.md) first. |
 | Manage power | `powerDown`, `wakeup`, `setIRQ`, `irqStatus`, `startLPCD(period, sensitivity)` and `stopLPCD`. The period is a register value. Calibration averages four ADC samples. Tune sensitivity with the antenna in its final environment. Only set a flag in the interrupt handler. |
