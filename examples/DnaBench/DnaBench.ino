@@ -292,7 +292,7 @@ bool accessTag(int cmd,Dna &d,const Tag &tag,const Packet &q) {
     default: return false;
   }
 }
-// RST is U2.8 or H8.8. IRQ is U2.1 or H8.7. Set either GPIO to -1 if unwired.
+// U2 pin 8 is RST. U2 pin 1 is IRQ. Set either GPIO to -1 if unwired.
 // GPIO10 is the ESP TX. R14 (10 kOhm to 3V3) holds module RX high in ROM mode.
 constexpr int RST_PIN=5;
 constexpr int IRQ_PIN=4;

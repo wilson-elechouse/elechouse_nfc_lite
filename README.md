@@ -10,18 +10,20 @@ Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read 
 2. Disconnect power. Leave both solder jumpers open. Connect the module to the ESP32-S3 SuperMini by **signal name** using 3.3 V power and logic.
 3. Upload [ReadUID](examples/ReadUID/ReadUID.ino), open the USB serial monitor at 115200 baud and place one tag on the reader. The module uses 9600 baud, 8N1. Adjust the serial port, GPIOs and RGB LED pin (GPIO48) for other boards.
 
-| Module signal | ESP32-S3 SuperMini | U2 pin (1.25 mm) | Earlier H8 pin (2.54 mm) |
-| --- | --- | ---: | ---: |
-| 3V3 / VCC | 3V3 | 3 | 5 |
-| GND | GND | 2 | 6 |
-| TX / MISO / SCL | GPIO13, RX1 | 7 | 4 |
-| RX / NSS / SDA | GPIO10, TX1 | 4 | 3 |
-| RST / NRSTPD | GPIO5, optional open-drain output | 8 | 8 |
-| IRQ | GPIO4, optional input | 1 | 7 |
-| SCK / ADR1 | Leave open for UART | 5 | 1 |
-| MOSI / ADR0 | Leave open for UART | 6 | 2 |
+The EVT3 board uses an 8-pin U2 connector (HCZZ0001-8, 1.25 mm pitch). For four-wire UART, connect pins **2, 3, 4 and 7**. Identify pin 1 before applying power.
 
-The four-wire examples use the first four rows. [DnaBench](examples/DnaBench/DnaBench.ino) and [DesfireBench](examples/DesfireBench/DesfireBench.ino) also configure RST and IRQ by default. The two connector layouts have different pin assignments, including **power and ground**. Check the connector and silkscreen before applying power.
+| U2 pin | Module signal | ESP32-S3 SuperMini for UART |
+| ---: | --- | --- |
+| 1 | IRQ | GPIO4, optional input |
+| 2 | GND | GND |
+| 3 | +3V3 | 3V3 |
+| 4 | RX / NSS / SDA | GPIO10, TX1 |
+| 5 | SCK / ADR1 | Leave open for UART |
+| 6 | MOSI / ADR0 | Leave open for UART |
+| 7 | TX / MISO / SCL | GPIO13, RX1 |
+| 8 | RST / NRSTPD | GPIO5, optional open-drain output |
+
+[DnaBench](examples/DnaBench/DnaBench.ino) and [DesfireBench](examples/DesfireBench/DesfireBench.ino) also configure IRQ (pin 1) and RST (pin 8) by default.
 
 ### Read a Type A UID
 
@@ -62,7 +64,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | SPI | Open | Closed | Connect SCK, MOSI, MISO and active-low NSS. Call `SPI.begin(...)` followed by `NfcLiteSPI::begin()`. The default is mode 0 at 1 MHz. |
 | I²C | Closed | Open | Connect SDA and SCL. Call `Wire.begin(...)`. The default 7-bit address is `0x28` when ADR0 and ADR1 are left at their onboard pull-down levels. |
 
-The revised EVT3 assembly fits **R14, 10 kΩ to 3.3 V**, on SL2823 pin 24. Earlier boards may leave R14 unpopulated. R14 holds UART RX idle while the host resets, keeps SPI NSS inactive when undriven, and pulls up I²C SDA. J1 and J2 set the interface on separate pins.
+**R14 pulls U2 pin 4 up to 3.3 V through 10 kΩ.** This line connects to SL2823 pin 24. R14 holds UART RX idle while the host resets, keeps SPI NSS inactive when undriven, and pulls up I²C SDA. J1 and J2 set the interface on separate pins.
 
 **I²C also needs an SCL pull-up.** R13 is unpopulated by default. Check the pull-ups on the host and other devices. A host with 4.7 kΩ pull-ups on both lines gives about 3.2 kΩ on SDA in parallel with R14 and 4.7 kΩ on SCL. Check rise time and low-level current for the actual bus. See [TI's I²C pull-up calculation](https://www.ti.com/lit/an/slva689/slva689.pdf).
 

@@ -4,15 +4,16 @@
 
 ## Wiring and first check
 
-Use the [connector pin table](README.md#quick-start-over-uart). A U2 connector and an earlier H8 header have different pin numbers. Wire by signal name and use 3.3 V power and logic.
+Use the [U2 connector pinout](README.md#quick-start-over-uart) with 3.3 V power and logic. Leave J1 and J2 open for UART.
 
-| NFC Lite | ESP32-S3 | Function |
+| NFC Lite U2 | ESP32-S3 | Function |
 | --- | --- | --- |
-| 3V3 and GND | 3V3 and GND | Supply and common ground |
-| RX | GPIO10, TX1 | Host transmits. Idle high. |
-| TX | GPIO13, RX1 | Host receives. |
-| NRSTPD / RST | GPIO5 | Open-drain reset. R6 pulls the line high on release. |
-| IRQ | GPIO4 | Active-low input to the ESP32. Never drive this pin. |
+| 1 · IRQ | GPIO4 | Active-low input to the ESP32. Never drive this pin. |
+| 2 · GND | GND | Common ground |
+| 3 · +3V3 | 3V3 | Power supply |
+| 4 · RX | GPIO10, TX1 | Host transmits. Idle high. |
+| 7 · TX | GPIO13, RX1 | Host receives. |
+| 8 · NRSTPD / RST | GPIO5 | Open-drain reset. R6 pulls the line high on release. |
 
 If RST or IRQ is absent, set the corresponding `RST_PIN` or `IRQ_PIN` to `-1` and recompile. Four-wire setups omit both and cannot reset the module in hardware. The minimal sketch below needs only four wires.
 
@@ -200,7 +201,7 @@ An initial four-wire UART probe checked Inventory, Get System Information, singl
 
 ## UART recovery after flashing
 
-On the original EVT3 sample without R14, the reader could stop responding at 9600 baud after the ESP32-S3 entered and left ROM download mode. Running `esptool --chip esp32s3 --port COM8 --no-stub read-mac` was sufficient to reproduce this without writing flash, initializing RF or accessing a tag.
+With R14 unpopulated on the test sample, the reader could stop responding at 9600 baud after the ESP32-S3 entered and left ROM download mode. Running `esptool --chip esp32s3 --port COM8 --no-stub read-mac` was sufficient to reproduce this without writing flash, initializing RF or accessing a tag.
 
 | Condition | Observation |
 | --- | --- |
@@ -210,6 +211,6 @@ On the original EVT3 sample without R14, the reader could stop responding at 960
 | Repeat with the internal pull-up | Zero falling edges. All ten passed. |
 | Reset the reader on DnaBench startup | Six consecutive `p` checks passed after download mode. |
 
-The results suggest that noise on floating RX can disrupt the reader. The exact bytes seen during download mode were not captured. The revised EVT3 assembly specifies a 10 kΩ pull-up at R14. For earlier boards, fit R14 or connect 10 kΩ from module RX to 3.3 V. The controlled comparison used the ESP32 internal pull-up. The external resistor has not been tested on hardware. A software pull-up takes effect only once application code runs.
+The results suggest that noise on floating RX can disrupt the reader. The exact bytes seen during download mode were not captured. The EVT3 design specifies a 10 kΩ pull-up at R14 on U2 pin 4. The controlled comparison used the ESP32 internal pull-up. The external resistor has not been tested on hardware. A software pull-up takes effect only once application code runs.
 
 DnaBench holds RST low for at least 15 ms, releases it after UART initialization and waits 40 ms. Before each card operation it checks version 0x82 twice, page 0 and speed register 0xEB. On failure it resets the module once and checks again. A second failure stops the operation. Card writes are never replayed automatically. IRQ reports inventory status and is optional for UART recovery.
