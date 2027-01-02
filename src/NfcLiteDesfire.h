@@ -52,6 +52,8 @@ public:
   NfcLiteDesfire(const NfcLiteDesfire &)=delete;
   NfcLiteDesfire &operator=(const NfcLiteDesfire &)=delete;
 private:
+  friend class NfcLiteNtag424;
+  bool apdu(const uint8_t *request,uint8_t length,uint8_t *out,size_t capacity,size_t &used);
   NfcLite &reader_;
   uint32_t selection_=0;
   uint8_t testAid_[3]={},testUid_[7]={};

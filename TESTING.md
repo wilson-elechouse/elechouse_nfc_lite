@@ -24,6 +24,8 @@ The DESFire client tests require pyserial and pycryptodome. Run `python tests/te
 
 The native suite also runs the TypeBBench sketch with simulated USB, UART and EEPROM. Run `python tests/test_typeb_bench.py` with pyserial installed to test the [Type B client](TYPE_B.md), including interrupted writes and recovery checks.
 
+For [NTAG 424 DNA](NTAG424.md), install `pyserial` and `cryptography` and run `python tests/test_ntag424_bench.py`. The host suite checks the NXP signature example, double backups, both write modes, interrupted replies, recovery and rejection of unrelated data. The native model covers ISO selection, file limits, permission checks, SDM refusal, short and multi-command NDEF updates. AES Full messaging was tested separately on ESP32-S3 hardware.
+
 ## ESP32-S3 SuperMini
 
 Install Arduino CLI, the Arduino ESP32 core, Python 3 and pyserial. Adjust the CLI path, serial port and backup directory for your machine. **Uploading replaces the program on the ESP32.** Close the serial monitor before running the Python tools.

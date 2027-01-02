@@ -1,6 +1,7 @@
 #include "NfcLite.h"
 #include "NfcLiteDna.h"
 #include "NfcLiteDesfire.h"
+#include "NfcLiteNtag424.h"
 #include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
@@ -70,7 +71,7 @@ struct Device : NfcLiteBus {
   int writes=0, failedWrite=0, lostAck=0, ops=0;
   int levels=1, halted=0, sector=-1;
   bool multi=false, keyB=false, typeV=false, dropResetEcho=false;
-  U uid=1;
+  U uid=1,firstUid=5;
   // Scripted on-air ISO-DEP exchanges after anticollision.
   std::vector<std::pair<V,V>> dep;
   std::vector<unsigned> depTicks;
@@ -257,7 +258,7 @@ struct Device : NfcLiteBus {
         }
         if(multi && !halted) assert(tx[1]==0x21 && tx[2]==1 && r[13]==0x91);
         U a=multi?U(halted?0:1):uid;
-        fifo=more?V{0x88,5,6,7,0x8C}:V{a,2,3,4,U(a^5)};
+        fifo=more?V{0x88,firstUid,6,7,U(0x89^firstUid)}:V{a,2,3,4,U(a^5)};
         if(fault==BCC) fifo[4]^=1;
       }
     } else if(tx.size()==12 && r[1]==14) {
@@ -680,7 +681,79 @@ void typeBTests() {
 }
 #include "typeb_bench.inc"
 
+void ntag424Tests() {
+  Device dev;
+  dev.firstUid=4;
+  dev.levels=2;
+  dev.fault=Device::BAD_SAK;
+  NfcLite reader(dev);
+  NfcLiteNtag424 tag(reader);
+  assert(reader.begin());
+  U pcb=2;
+  auto step=[&](V tx,V rx,unsigned sw=0x9100) {
+    tx.insert(tx.begin(),pcb);
+    rx.insert(rx.begin(),pcb);
+    rx.push_back(U(sw>>8)); rx.push_back(U(sw));
+    dev.dep.push_back({tx,rx});
+    pcb^=1;
+  };
+  auto start=[&](U option,U write) {
+    pcb=2;
+    dev.dep.push_back({{0xE0,0x50},{6,0x75,0x77,0x81,2,0x80}});
+    step({0x90,0x60,0,0,0},{4,4,2,48,0,17,5},0x91AF);
+    step({0x90,0xAF,0,0,0},{4,4,2,1,2,17,5},0x91AF);
+    step({0x90,0xAF,0,0,0},{4,6,7,1,2,3,4,1,2,3,4,5,6,7});
+    step({0,0xA4,4,0,7,0xD2,0x76,0,0,0x85,1,1,0},{},0x9000);
+    step({0x90,0xF5,0,0,1,1,0},{0,0,0,0xE0,32,0,0});
+    step({0x90,0xF5,0,0,1,2,0},{0,option,0,write,0,1,0});
+    step({0x90,0xF5,0,0,1,3,0},{0,3,0x30,0x23,128,0,0});
+    assert(tag.activate() && tag.info().fixedUid() && dev.dep.empty());
+  };
+  U uid[]={4,6,7,1,2,3,4},buf[256]={},sig[56]={};
+  size_t length=0;
+  start(0,0xEE);
+  step({0x90,0x3C,0,0,1,0,0},V(56,0xBC),0x9190);
+  assert(tag.readSignature(sig) && sig[55]==0xBC);
+  assert(!tag.keyVersion(5,buf[0]));
+  assert(!tag.readData(3,0,buf,1) && !tag.readSecure(0,buf,1));
+  assert(!tag.readData(2,255,buf,2) && !tag.writeNdefBytes(uid,255,buf,2));
+  assert(!tag.writeNdef(uid,buf,255));
+  uid[1]^=1;
+  assert(!tag.writeNdef(uid,buf,3));
+  uid[1]^=1;
+  step({0,0xA4,2,12,2,0xE1,4},{},0x9000);
+  step({0,0xB0,0,254,2},{6,7},0x9000);
+  assert(tag.readBinary(2,254,buf,2) && buf[1]==7);
+  step({0x90,0xAD,0,0,7,2,0,0,0,2,0,0,0},{0,255});
+  assert(!tag.readNdef(buf,256,length));
+  step({0x90,0xAD,0,0,7,2,0,0,0,2,0,0,0},{0,2});
+  step({0x90,0xAD,0,0,7,2,2,0,0,2,0,0,0},{6,7});
+  assert(tag.readNdef(buf,2,length) && length==2 && buf[0]==6);
+  auto write=[&](U off,V value) {
+    U n=U(value.size());
+    V cmd={0x90,0x8D,0,0,U(7+n),2,off,0,0,n,0,0};
+    cmd.insert(cmd.end(),value.begin(),value.end());
+    cmd.push_back(0);
+    step(cmd,{});
+  };
+  write(0,{0,2,6,7});
+  assert(tag.writeNdef(uid,buf,2));
+  write(0,{0,0}); write(2,V(48,1)); write(50,{1}); write(0,{0,49});
+  memset(buf,1,49);
+  assert(tag.writeNdef(uid,buf,49));
+  assert(tag.release() && !tag.writeNdef(uid,buf,3));
+  start(0x40,0xEE);
+  assert(tag.info().files[1].sdm() && !tag.readBinary(2,0,buf,2));
+  assert(!tag.readNdef(buf,2,length) && !tag.writeNdef(uid,buf,3));
+  assert(tag.release());
+  start(0,0xEF);
+  assert(!tag.writeNdef(uid,buf,3) && dev.dep.empty());
+  assert(tag.release());
+  puts("PASS NTAG 424 DNA / ISO SELECT / Read_Sig / NDEF / SDM / UID and permission gates");
+}
+
 int main() {
+  ntag424Tests();
   typeb_bench_test::test();
   typeBTests();
   desfireTests();

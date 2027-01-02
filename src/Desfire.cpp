@@ -38,9 +38,25 @@ bool NfcLiteDesfire::exchange(uint8_t op,const uint8_t *args,uint8_t len,uint8_t
                               size_t capacity,size_t &used) {
   if (!limit_ || reader_.selectionId_!=selection_) return stop(Error::Inactive);
   if (len>maxPayload() || (len && !args) || (!out && capacity)) return fail(Error::Argument);
-  uint8_t tx[64]={uint8_t(0x02|number_),0x90,op,0,0,len};
-  uint8_t n=6;
+  uint8_t tx[61]={0x90,op,0,0,len};
+  uint8_t n=5;
   if (len) { memcpy(tx+n,args,len); n+=len; tx[n++]=0; }
+  if (!apdu(tx,n,out,capacity,used)) return false;
+  if ((sw_>>8)!=0x91) return stop(Error::Protocol);
+  return true;
+}
+
+// Shared ISO-DEP transport. Append data to out, retain both status bytes in sw_.
+bool NfcLiteDesfire::apdu(const uint8_t *request,uint8_t length,uint8_t *out,
+                          size_t capacity,size_t &used) {
+  error_=Error::None;
+  sw_=0;
+  if (!limit_ || reader_.selectionId_!=selection_) return stop(Error::Inactive);
+  if (!request || length<4 || length+3>limit_ || (!out && capacity) || used>capacity)
+    return fail(Error::Argument);
+  uint8_t tx[64]={uint8_t(0x02|number_)};
+  memcpy(tx+1,request,length);
+  uint8_t n=length+1;
   uint8_t tail[2]={},queued=0;
   uint8_t multiplier=1;
   for (uint8_t step=0;step<32;step++) {
@@ -70,7 +86,6 @@ bool NfcLiteDesfire::exchange(uint8_t op,const uint8_t *args,uint8_t len,uint8_t
     }
     if (queued!=2) return stop(Error::Protocol);
     sw_=(uint16_t(tail[0])<<8)|tail[1];
-    if (tail[0]!=0x91) return stop(Error::Protocol);
     return true;
   }
   return stop(Error::Protocol);
