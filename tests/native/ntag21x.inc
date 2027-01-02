@@ -38,6 +38,9 @@ void ntag21xTests() {
     if (size==17) {
       access.tail[0]=0x80;
       assert(access.locked(m,128) && access.locked(m,129) && !access.locked(m,127));
+    } else if (size==19) {
+      access.tail[1]=0x20;
+      assert(access.locked(m,224) && access.locked(m,225) && !access.locked(m,223));
     }
     assert(!tag.readPage(m.pages(),buf) && !tag.fastRead(1,m.pages(),buf,sizeof(buf)));
     assert(!tag.fastRead(0,15,buf,59) && !tag.fastRead(0,0,buf,1));
@@ -77,10 +80,12 @@ void ntag21xTests() {
     U scratch[872];
     size_t n=0;
     assert(tag.readNdef(buf,sizeof(buf),n,scratch,sizeof(scratch)) && n==0);
-    if (size==17) {
-      // The eight user bytes beyond the CC must survive even a full NDEF update.
-      V outside(dev.pages.begin()+512,dev.pages.end());
-      for (size_t len: {254u,255u,492u}) {
+    if (size==17 || size==19) {
+      // Preserve all pages after the CC data area, including ordinary user memory.
+      const size_t end=16+cc*8;
+      const size_t maximum=cc*8-4;
+      V outside(dev.pages.begin()+end,dev.pages.end());
+      for (size_t len: {size_t(254),size_t(255),maximum}) {
         V msg(len,U(len));
         assert(tag.writeNdef(uid,msg.data(),msg.size(),scratch,sizeof(scratch)));
         assert(tag.readNdef(buf,sizeof(buf),n,scratch,sizeof(scratch)) && n==len);
@@ -88,11 +93,11 @@ void ntag21xTests() {
         if (len<255) assert(dev.pages[17]==254 && dev.pages[16+2+len]==0xFE);
         else {
           assert(dev.pages[17]==255 && size_t(dev.pages[18])*256+dev.pages[19]==len);
-          if (len<492) assert(dev.pages[16+4+len]==0xFE);
+          if (len<maximum) assert(dev.pages[16+4+len]==0xFE);
         }
-        assert(std::equal(outside.begin(),outside.end(),dev.pages.begin()+512));
+        assert(std::equal(outside.begin(),outside.end(),dev.pages.begin()+end));
         const int writes=dev.writes;
-        assert(!tag.writeNdef(uid,buf,493,scratch,sizeof(scratch)) && dev.writes==writes);
+        assert(!tag.writeNdef(uid,buf,maximum+1,scratch,sizeof(scratch)) && dev.writes==writes);
       }
       assert(tag.writeNdef(uid,nullptr,0,scratch,sizeof(scratch)));
     }

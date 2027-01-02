@@ -30,8 +30,9 @@ class Reader:
         else:
             self.packet += packet
             packet = self.packet
-            large = packet.startswith(b"T215!:")
-            assert large or packet.startswith(b"WRITE:")
+            model, uid = b.geometry(self.state)
+            assert packet.startswith({213: b"WRITE:", 215: b"T215!:", 216: b"T216!:"}[model])
+            large = model != 213
             header = 42 if large else 41
             n = int.from_bytes(packet[46:6+header], "little")
             if len(packet) < 6 + header + n + 8:
@@ -39,7 +40,7 @@ class Reader:
             self.packet = b""
             body = packet[6:-8]
             assert b.digest(body)[:8] == packet[-8:]
-            assert b.geometry(self.state)[1] == body[1:8]
+            assert uid == body[1:8]
             assert body[8:40] == b.digest(self.state)
             action, value = body[0], body[header:]
             assert len(value) == n
@@ -90,6 +91,13 @@ class BenchTests(unittest.TestCase):
         memory[512:520] = b"outside!"
         memory[527] = 255
         self.big = bytes.fromhex("0004040201001103") + key.sign_digest(uid) + memory
+        memory = bytearray(916)
+        memory[:16] = pages[:16]
+        memory[14] = 0x6D
+        memory[16:19] = bytes([3, 0, 0xFE])
+        memory[888:904] = b"outside the CC!!"
+        memory[911] = 255
+        self.largest = bytes.fromhex("0004040201001303") + key.sign_digest(uid) + memory
         self.reader = Reader(self.base)
         self.out = redirect_stdout(io.StringIO())
         self.out.__enter__()
@@ -192,6 +200,64 @@ class BenchTests(unittest.TestCase):
         reader.state = intermediate
         b.restore(reader, self.pending, self.big)
         self.assertEqual(reader.state, self.big)
+        self.assertFalse(self.pending.exists())
+
+    @patch("ntag21x_bench.time.sleep")
+    def test_216_round_trip(self, sleep):
+        base = self.largest
+        self.assertEqual(len(base), 956)
+        self.assertEqual(b.validate(base)[0], 216)
+        reader = Reader(base)
+        b.backup(reader, self.path)
+        b.send(reader, base, 3, b"")
+        b.test(reader, self.path, base)
+        self.assertEqual(reader.writes, 12)
+        self.assertEqual(reader.state, base)
+        self.assertFalse(self.pending.exists())
+        sleep.assert_called()
+
+    def test_216_boundaries(self):
+        base = self.largest
+        cases = list(b.samples(216))
+        self.assertEqual(cases[0][:2], ("page 225", 0))
+        page = b.changed(base, 0, 0, b"test")
+        offset = b.MEM + 4 * 225
+        self.assertEqual(page, base[:offset] + b"test" + base[offset+4:])
+        for (_, action, value), n, header in zip(cases[-3:], (254, 255, 868),
+                                                 ("03fe", "03ff00ff", "03ff0364")):
+            self.assertEqual(len(value), n)
+            target = b.changed(base, 0, action, value)
+            self.assertTrue(target[b.START:].startswith(bytes.fromhex(header) + value))
+            self.assertEqual(target[-28:], base[-28:])
+            b.check_test(target)
+        with self.assertRaises(RuntimeError):
+            b.changed(base, 0, 1, bytes(869))
+        with self.assertRaises(RuntimeError):
+            b.send(Reader(base), base, 2, bytes(889))
+        with self.assertRaises(RuntimeError):
+            b.public215(base)
+        for offset in (8, 54, 944, 945, 951, 952):
+            bad = bytearray(base)
+            bad[offset] ^= 1
+            with self.assertRaises(RuntimeError):
+                b.check_test(bytes(bad))
+
+    @patch("ntag21x_bench.time.sleep")
+    def test_216_interrupted_restore(self, _):
+        base = self.largest
+        _, action, value = list(b.samples(216))[-1]
+        entry = base + bytes([action]) + value
+        b.store_new(self.pending, entry + b.digest(entry))
+        target = b.changed(base, 0, action, value)
+        partial = list(b.stages(target, base, 0, action))[180]
+        reader = Reader(partial[:-28] + b"?" + partial[-27:])
+        with self.assertRaises(RuntimeError):
+            b.restore(reader, self.pending, base)
+        self.assertTrue(self.pending.exists())
+        self.assertEqual(reader.writes, 0)
+        reader.state = partial
+        b.restore(reader, self.pending, base)
+        self.assertEqual(reader.state, base)
         self.assertFalse(self.pending.exists())
 
     def test_public_profile_scope(self):

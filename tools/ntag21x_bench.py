@@ -30,6 +30,8 @@ START = MEM + 16
 CC_BYTES = {213: 144, 215: 496, 216: 872}
 CONTROL = bytes.fromhex("0103a00c34")
 MODELS = {15: (213, 43), 17: (215, 133), 19: (216, 229)}
+LAST_USER = {model: pages - 4 for model, pages in MODELS.values()}
+PACKETS = {213: (b"WRITE:", 1), 215: (b"T215!:", 2), 216: (b"T216!:", 2)}
 
 
 def require(ok, message):
@@ -132,7 +134,7 @@ def verify(port, expected, profile=validate):
 
 def check_test(image, allow_tail=False, profile=validate):
     model, uid = profile(image)
-    require(model in (213, 215), "Write tests require NTAG213 or NTAG215")
+    require(model in PACKETS, "Unsupported model for write tests")
     p = image[MEM:]
     capacity = CC_BYTES[model]
     require(p[10:16] == bytes([0, 0, 0xE1, 0x10, capacity // 8, 0]) and
@@ -159,9 +161,9 @@ def digest(data):
 
 def send(port, before, action, payload, profile=validate):
     model, uid = profile(before)
-    require(model in (213, 215) and len(payload) <= len(before)-12-START, "Invalid transfer")
+    require(model in PACKETS and len(payload) <= len(before)-12-START, "Invalid transfer")
     require(action != 3 or profile is validate, "No authentication in the public memory test")
-    prefix, width = (b"T215!:", 2) if model == 215 else (b"WRITE:", 1)
+    prefix, width = PACKETS[model]
     body = bytes([action]) + uid + digest(before) + len(payload).to_bytes(width, "little") + payload
     fields = command(port, prefix + body + digest(body)[:8])
     require(fields.get("MATCH") == "1", "Missing readback confirmation")
@@ -173,7 +175,7 @@ def send(port, before, action, payload, profile=validate):
 
 def samples(model=213):
     token = secrets.token_hex(4).encode("ascii")
-    yield ("page 39" if model == 213 else "page 129"), 0, secrets.token_bytes(4)
+    yield f"page {LAST_USER[model]}", 0, secrets.token_bytes(4)
     for name, kind, data in [
             ("UTF-8 text", b"T", b"\x02zh" + "\u6d4b\u8bd5".encode("utf-8") + b" " + token),
             ("HTTPS URI", b"U", b"\x04example.org/" + token)]:
@@ -184,8 +186,9 @@ def samples(model=213):
         # Short NDEF records on both sides of the Type 2 TLV boundary.
         for n in (251, 252):
             yield "binary TLV", 1, bytes([0xD5, 0, n]) + secrets.token_bytes(n)
-        # Non-short record fills all 496 CC bytes, including the four-byte TLV header.
-        yield "full CC", 1, b"\xc5\x00" + (486).to_bytes(4, "big") + secrets.token_bytes(486)
+        # Fill the CC data area with a four-byte TLV header and a long NDEF record.
+        payload = CC_BYTES[model] - 4 - 6
+        yield "full CC", 1, b"\xc5\x00" + payload.to_bytes(4, "big") + secrets.token_bytes(payload)
 
 
 def changed(base, pos, action, value):

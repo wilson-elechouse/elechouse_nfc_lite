@@ -6,7 +6,7 @@
 | --- | ---: | --- | ---: | ---: | --- |
 | NTAG213 | 45 | 4–39 | 144 | 144 bytes | UART hardware and model |
 | NTAG215 | 135 | 4–129 | 504 | 496 bytes | UART on a compatible tag, plus model |
-| NTAG216 | 231 | 4–225 | 888 | 872 bytes | Model only |
+| NTAG216 | 231 | 4–225 | 888 | 872 bytes | UART hardware and model |
 
 Page addresses in this guide are decimal. The Type 2 area includes TLV headers and control data. The actual message capacity depends on the layout.
 
@@ -37,7 +37,7 @@ python tools/ntag21x_bench.py $port verify $save
 
 Only run the page commands on static test tags. The bench refuses active mirrors and enabled counters after checking configuration. The tool checks the UID, its check bytes and the NXP signature. It stores a new file only after two matching captures. Each snapshot contains eight version bytes, 32 signature bytes and memory from page 0 through CFG1. On NTAG213 that is 212 bytes including pages 0–42. The last two pages mask the password and PACK, so the snapshot excludes them. Keep snapshots and journals private.
 
-## Reversible NTAG213 and NTAG215 tests
+## Reversible NTAG21x tests
 
 Use a single unlocked test card with the original CC, AUTH0 set to FF, ACCESS set to 00 and an existing NDEF TLV. The host test requires an NDEF TLV at byte zero of user memory or immediately after the standard five-byte NTAG213 Lock Control TLV. Keep the tag and power stable.
 
@@ -54,17 +54,36 @@ After an interruption, retain the original file and its adjacent `.pending` jour
 
 For a test tag known to use the NXP transport password and PACK, run `python tools/ntag21x_bench.py $port auth $save --transport`. This performs one explicit PWD_AUTH, checks PACK and reads page 4. It requires unlimited attempts and disabled protection. The sketch has no password programming function.
 
-### NTAG215 public memory and extended NDEF
+### NTAG215 and NTAG216 extended NDEF
 
-The same commands work with a verified NTAG215 and a new backup path. An NTAG215 snapshot is **572 bytes** and covers version, signature and pages 0–132. The NDEF TLV starts at page 4. The CC ends its data area at page 127. Pages 128 and 129 remain available for ordinary data. The six rounds use page 129, UTF-8 text, an HTTPS URI and the following message sizes.
+Use a new backup path for each tag. Update the host tool and the sketch together. NTAG215 and NTAG216 have separate USB prefixes and two-byte lengths. NTAG213 keeps the original one-byte length.
+
+| Model | Snapshot | Pages in snapshot | CC data area | User pages outside the CC data area |
+| --- | ---: | --- | --- | --- |
+| NTAG215 | 572 bytes | 0–132 | 4–127 | 128–129 (8 bytes) |
+| NTAG216 | 956 bytes | 0–228 | 4–221 | 222–225 (16 bytes) |
+
+The first round writes four random bytes to the last user page (129 or 225), reads them back and restores that page. The next five rounds test UTF-8 text, an HTTPS URI and three binary NDEF messages. Both models use the first two lengths below and the final length for their own CC. The NDEF TLV begins at page 4.
 
 | Encoded message | Type 2 TLV header | What it checks |
 | ---: | --- | --- |
 | 254 bytes | `03 FE` | Last short TLV length |
 | 255 bytes | `03 FF 00 FF` | First extended length, with a short NDEF record |
-| 492 bytes | `03 FF 01 EC` | 486-byte payload in a long record. The TLV fills the CC area with no terminator. |
+| 492 bytes | `03 FF 01 EC` | NTAG215 only. A 486-byte payload fills the 496-byte area with the record and TLV headers. |
+| 868 bytes | `03 FF 03 64` | NTAG216 only. An 862-byte payload fills the 872-byte area with the record and TLV headers. |
 
-The tool compares the entire snapshot after RF reselection, including both pages outside the CC. Long transfers use a separate USB packet with a two-byte length. Existing NTAG213 clients retain the original one-byte length. Update the host tool and the sketch together before using the NTAG215 test.
+An exact fit leaves no space for a terminator. NDEF operations preserve all user pages outside the CC data area. The tool compares these pages as part of every snapshot after RF reselection and again after restoration.
+
+For a verified NTAG216, use the default profile. Keep the card on the antenna for the entire run. The longest round writes and restores up to 218 pages over a 9600-baud link.
+
+```powershell
+$save = Join-Path $HOME 'ntag216.snapshot'
+python tools/ntag21x_bench.py $port backup $save
+python tools/ntag21x_bench.py $port test $save --write
+python tools/ntag21x_bench.py $port verify $save
+```
+
+### NTAG215 public memory profile
 
 By default, the client requires a valid manufacturer signature. For interoperability testing on a **public, unlocked 504-byte Type 2 test tag**, the separate `--public-215` profile reports the originality result independently of storage tests. It requires an NTAG215 memory layout, fixed UID with correct check bytes, exact CC, clear locks, disabled access protection, disabled mirroring and disabled automatic counter. It cannot perform password authentication. A successful data comparison makes no manufacturer or authenticity claim. Never use this profile to accept a tag in a system that requires an authenticated manufacturer.
 
@@ -99,8 +118,10 @@ bool readFirstUserPage(NfcLite &reader, uint8_t (&data)[4]) {
 
 ## Validation and sources
 
-The ESP32-S3 SuperMini with Arduino ESP32 3.3.8 and SL2823 0x82 passed the four UART write rounds on one NTAG213. The original NDEF message had trailing data without a terminator. Independent 212-byte captures before and after matched, including those trailing bytes. The signature and transport password checks passed. The counter was disabled and returned a four-bit NAK. Numeric counter replies, locked pages, active protection, NTAG216 and interrupted writes were covered by software tests.
+The ESP32-S3 SuperMini with Arduino ESP32 3.3.8 and SL2823 0x82 passed the four UART write rounds on one NTAG213. The original NDEF message had trailing data without a terminator. Independent 212-byte captures before and after matched, including those trailing bytes. The signature and transport password checks passed. The counter was disabled and returned a four-bit NAK. Numeric counter replies, locked pages, active protection and interrupted writes were covered by software tests.
 
 One tag reported the NTAG215 version and layout. **NXP originality verification failed** with the configured NTAG21x public key in both Python and OpenSSL. Both verifiers accepted the NTAG213 reference card. The NTAG215 sample passed all six public memory rounds on the same UART setup. READ and FAST_READ agreed on all 133 unmasked pages. Independent 572-byte snapshots matched after restoration, including the existing URI. No password authentication or provisioning was attempted on this sample.
+
+One NTAG216 passed all six UART rounds, including page 225 and an 868-byte NDEF message. Python and OpenSSL both verified its NXP signature. A single transport PWD_AUTH, PACK check and authenticated page read passed. The counter was disabled and READ_CNT returned a four-bit NAK. Independent 956-byte captures matched the original URI and all other visible bytes after restoration. In a separate boundary test, the ESP32 rejected an 869-byte message with an argument error. A final READ and FAST_READ comparison matched the backup on all 229 unmasked pages.
 
 See the [NXP data sheet](https://www.nxp.com/docs/en/data-sheet/NTAG213_215_216.pdf), [NXP originality signature description](https://docs.nxp.com/bundle/NTAG213_215_216/page/topics/originality_signature.html) and [NTAG21x verification key reference](https://github.com/alexbatalov/node-nxp-originality-verifier). The originality check verifies a manufacturer signature on a UID. An emulated UID and matching signature can also pass.

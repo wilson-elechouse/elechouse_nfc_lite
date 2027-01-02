@@ -47,14 +47,14 @@ void hexLine(const char *label,const uint8_t *data,size_t n) {
 }
 // USB serial commands never start writes merely by opening the port.
 struct Packet {
-  uint8_t action,uid[7],sha[32],lenLo,lenHi,value[504];
+  uint8_t action,uid[7],sha[32],lenLo,lenHi,value[888];
   uint16_t size() const { return lenLo | (uint16_t(lenHi)<<8); }
 };
 struct Snapshot {
   uint8_t version[8],signature[32],memory[916];
 };
 Snapshot image;
-static_assert(sizeof(Snapshot)==956 && sizeof(Packet)==546,"Serial layout");
+static_assert(sizeof(Snapshot)==956 && sizeof(Packet)==930,"Serial layout");
 
 bool selectTag() {
   if (!tag.select()) return false;
@@ -121,14 +121,20 @@ bool capture(bool compare) {
   return !memcmp(config,p+4*(m.lastUser+2),8);
 }
 
-bool getPacket(Packet &req,bool large) {
+bool getPacket(Packet &req,int cmd,uint8_t &lastUser) {
   uint8_t digest[32],tail[8];
   char prefix[5];
   auto *p=reinterpret_cast<uint8_t*>(&req);
-  // Keep the 213 wire format. The 215 has a distinct prefix and a two-byte length.
+  // Bind each prefix to a single model before accepting its length or payload.
+  if (Serial.readBytes(prefix,5)!=5) return false;
+  if (cmd=='W' && !memcmp(prefix,"RITE:",5)) lastUser=39;
+  else if (cmd=='T' && !memcmp(prefix,"215!:",5)) lastUser=129;
+  else if (cmd=='T' && !memcmp(prefix,"216!:",5)) lastUser=225;
+  else return false;
+  const bool large=cmd=='T';
   const size_t header=large?42:41;
-  if (Serial.readBytes(prefix,5)!=5 || memcmp(prefix,large?"215!:":"RITE:",5) ||
-      Serial.readBytes(p,header)!=header || req.size()>(large?504:144)) return false;
+  req.lenHi=0;
+  if (Serial.readBytes(p,header)!=header || req.size()>4*(lastUser-3)) return false;
   const size_t n=req.size();
   if (Serial.readBytes(p+header,n)!=n || Serial.readBytes(tail,8)!=8 ||
       mbedtls_sha256(p,header+n,digest,0)!=0 || memcmp(tail,digest,8)) return false;
@@ -139,9 +145,9 @@ bool getPacket(Packet &req,bool large) {
   return true;
 }
 
-bool test(const Packet &req,bool large) {
+bool test(const Packet &req,uint8_t lastUser) {
   const auto &m=tag.model();
-  if (m.lastUser!=(large?129:39) || memcmp(reader.card().uid,req.uid,7)) return false;
+  if (m.lastUser!=lastUser || memcmp(reader.card().uid,req.uid,7)) return false;
   const uint8_t *p=image.memory;
   uint8_t hash[32];
   if (mbedtls_sha256(reinterpret_cast<uint8_t*>(&image),snapshotSize(),hash,0) ||
@@ -151,7 +157,7 @@ bool test(const Packet &req,bool large) {
   const uint8_t *locks=p+4*(m.lastUser+1);
   if (memcmp(p+12,cc,4) || p[10] || p[11] || locks[0] || locks[1] || locks[2] ||
       (locks[4]&0xC0) || locks[7]!=255 || locks[8]!=0) return false;
-  uint8_t scratch[496],check[504];
+  uint8_t scratch[872],check[888];
   const size_t length=req.size();
   size_t used=0;
   if (req.action==0 && length==4) {
@@ -163,13 +169,13 @@ bool test(const Packet &req,bool large) {
     Serial.printf("NDEF=%u\n",(unsigned)used);
   } else if (req.action==2 && length==m.userBytes()) {
     const uint8_t control[]={1,3,0xA0,0x0C,0x34};
-    const uint8_t tlv=(!large && !memcmp(req.value,control,5))?5:0;
+    const uint8_t tlv=(lastUser==39 && !memcmp(req.value,control,5))?5:0;
     if (memcmp(p+16,req.value,tlv+1) || req.value[tlv]!=3) return false;
     const bool extended=req.value[tlv+1]==255;
     const unsigned msg=extended ? (unsigned(req.value[tlv+2])<<8)|req.value[tlv+3]
                                 : req.value[tlv+1];
     if ((extended && msg<255) || tlv+(extended?4:2)+msg>m.ccBytes()) return false;
-    // Ordinary NDEF updates must preserve pages 128 and 129 on the NTAG215.
+    // Preserve any user pages beyond the data area advertised by the CC.
     const uint8_t pages=uint8_t(m.ccBytes()/4);
     if (memcmp(p+16+m.ccBytes(),req.value+m.ccBytes(),length-m.ccBytes()) ||
         !tag.update(req.uid,4,pages,req.value,m.ccBytes(),tlv+1) ||
@@ -194,7 +200,8 @@ void loop() {
   }
   rgbLedWrite(48,0,0,0);
   Packet req={};
-  bool ok=!modify || getPacket(req,cmd=='T');
+  uint8_t lastUser=0;
+  bool ok=!modify || getPacket(req,cmd,lastUser);
   if (ok && !probe()) { holdReset(); releaseReset(); ok=probe(); }
   if (ok && cmd!='p') {
     ok=reader.begin();
@@ -202,7 +209,7 @@ void loop() {
     else if (ok && cmd=='s') ok=sweep();
     else if (ok) {
       ok=selectTag() && capture(cmd=='b');
-      if (ok && modify) ok=test(req,cmd=='T');
+      if (ok && modify) ok=test(req,lastUser);
       else if (ok) hexLine("DATA=",reinterpret_cast<const uint8_t*>(&image),snapshotSize());
     }
     if (!ok) Serial.printf("FAILED=%s rf=%02X\n",reader.errorName(),reader.lastRfError());
