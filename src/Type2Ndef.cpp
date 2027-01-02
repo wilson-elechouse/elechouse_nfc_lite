@@ -1,9 +1,9 @@
-#include "NfcLiteNtag21x.h"
+#include "NfcLiteType2.h"
 #include <string.h>
 
-// Type 2 layout: optional NTAG213 Lock Control TLV, padding and one NDEF TLV.
+// Type 2 layout: optional Lock Control TLV, padding and one NDEF TLV.
 // Read only the declared message. Check trailing bytes separately before writing.
-bool NfcLiteNtag21x::loadNdef(uint8_t *buf,size_t size,size_t &offset,size_t &length) {
+bool NfcLiteType2::loadNdef(uint8_t *buf,size_t size,size_t &offset,size_t &length) {
   using E=NfcLite::Error;
   if (!current()) return false;
   const size_t cap=model_.ccBytes();
@@ -14,7 +14,10 @@ bool NfcLiteNtag21x::loadNdef(uint8_t *buf,size_t size,size_t &offset,size_t &le
     return fail(E::Protected);
   if (!fastRead(4,uint8_t(cap/4),buf,size)) return false;
   const uint8_t lock[]={1,3,0xA0,0x0C,0x34};
-  offset=model_.lastUser==39 && !memcmp(buf,lock,5)?5:0;
+  const uint8_t ev1Lock[]={1,3,0x90,0x0A,0x34};
+  const bool control=(model_.lastUser==39 && !memcmp(buf,lock,5)) ||
+                     (model_.lastUser==35 && !memcmp(buf,ev1Lock,5));
+  offset=control?5:0;
   while (offset<cap && buf[offset]==0) ++offset;
   if (offset+2>cap || buf[offset]!=3) return fail(E::Frame);
   length=buf[offset+1];
@@ -29,7 +32,7 @@ bool NfcLiteNtag21x::loadNdef(uint8_t *buf,size_t size,size_t &offset,size_t &le
   return true;
 }
 
-bool NfcLiteNtag21x::readNdef(uint8_t *message,size_t capacity,size_t &length,
+bool NfcLiteType2::readNdef(uint8_t *message,size_t capacity,size_t &length,
                               uint8_t *scratch,size_t size) {
   length=0;
   size_t pos,n;
@@ -40,7 +43,7 @@ bool NfcLiteNtag21x::readNdef(uint8_t *message,size_t capacity,size_t &length,
   return true;
 }
 
-bool NfcLiteNtag21x::writeNdef(const Uid &uid,const uint8_t *message,size_t length,
+bool NfcLiteType2::writeNdef(const Uid &uid,const uint8_t *message,size_t length,
                                uint8_t *scratch,size_t size,bool replaceTail) {
   if ((length && !message) || message==scratch) return fail(NfcLite::Error::Argument);
   if (!current()) return false;

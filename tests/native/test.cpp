@@ -3,6 +3,7 @@
 #include "NfcLiteDesfire.h"
 #include "NfcLiteNtag424.h"
 #include "NfcLiteNtag21x.h"
+#include "NfcLiteUltralightEV1.h"
 #include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
@@ -73,17 +74,26 @@ struct Device : NfcLiteBus {
   int levels=1, halted=0, sector=-1;
   bool multi=false, keyB=false, typeV=false, dropResetEcho=false;
   U uid=1,firstUid=5;
-  U ntagSize=0;
+  U ntagSize=0,type2Product=4,type2Subtype=2,tearingFlag=0xBD;
   V pages;
   bool cntNak=false, corruptCount=false;
   void type2(const V &tx) {
     auto &r=regs[0];
     assert(r[0x12]==128);
     switch (tx.at(0)) {
-      case 0x60: fifo={0,4,4,2,1,0,ntagSize,3}; break;
+      case 0x60: fifo={0,4,type2Product,type2Subtype,1,0,ntagSize,3}; break;
       case 0x3C: fifo.assign(32,0xAB); break;
+      case 0x4B:
+        assert(type2Product==3 && tx.size()==21 && tx[1]==0x12 && tx[16]==0x34 &&
+               tx[17]==0x56 && tx[20]==0x78 && r[0x13]==128);
+        fifo={5};
+        break;
+      case 0x3E:
+        assert(type2Product==3 && tx.size()==2 && tx[1]<3 && r[0x13]==128);
+        fifo={tearingFlag};
+        break;
       case 0x39:
-        assert(tx[1]==2 && !r[0x13]);
+        assert(tx.size()==2 && (type2Product==3 ? tx[1]<3 : tx[1]==2) && !r[0x13]);
         if (cntNak) { r[12]=4; fifo={0}; }
         else fifo={1,2,3,0xE3,U(corruptCount?0:0xFE)};
         break;
@@ -100,7 +110,8 @@ struct Device : NfcLiteBus {
       case 0xA2: {
         assert(!r[0x13] && tx.size()==6);
         U p=tx.at(1);
-        assert(p>=4 && size_t(p)+5<pages.size()/4);
+        const size_t reserved=(type2Product==3 && ntagSize==11)?4:5;
+        assert(p>=4 && size_t(p)+reserved<pages.size()/4);
         ++writes;
         if (writes!=failedWrite) std::copy(tx.begin()+2,tx.end(),pages.begin()+4*p);
         if (writes==lostAck) { r[4]=1; return; }
@@ -795,9 +806,11 @@ void ntag424Tests() {
 }
 
 #include "ntag21x.inc"
+#include "ultralight_ev1.inc"
 
 int main() {
   ntag21xTests();
+  ultralightEV1Tests();
   ntag424Tests();
   typeb_bench_test::test();
   typeBTests();

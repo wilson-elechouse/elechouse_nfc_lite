@@ -112,7 +112,7 @@ bool readFirstUserPage(NfcLite &reader, uint8_t (&data)[4]) {
 - `select()` polls and checks GET_VERSION. Use `attach()` after `reader.poll(card)` instead. Changing the selected card invalidates the session.
 - `model()`, `readSignature()`, `readCounter()` and `readAccess()` expose identity, static and dynamic lock bits and configuration. After a rejected command, reselect before further operations.
 - `readPage()` returns four bytes. `fastRead(first, count, out, capacity)` splits large reads into at most 15 pages per RF response. `writeVerified(uid, page, data)` checks UID, bounds, CC, locks and access conditions, verifies the four-bit ACK and reads back.
-- The PN532-style `reader.mifareultralight_ReadPage(page, data)` and `reader.mifareultralight_WritePage(page, data)` require a selected NTAG21x. Other Ultralight products have different memory maps.
+- The PN532-style `reader.mifareultralight_ReadPage(page, data)` and `reader.mifareultralight_WritePage(page, data)` support a selected NTAG21x. These methods also identify [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md) and use its own page boundaries and lock map.
 - `authenticate(password, expectedPack)` checks known credentials. NTAG21x password authentication uses a plaintext radio exchange. Avoid guessing credentials or retrying failed authentication.
 - `readNdef()` and `writeNdef()` use encoded NDEF messages and a separate scratch buffer at least `model().ccBytes()` bytes long. They support the standard NTAG213 Lock Control prefix, leading nulls and short or extended NDEF lengths. The writer clears the length before a multi-page change and publishes it last. Keep `replaceTail` false unless the trailing contents may be replaced. Back up data before writing.
 
