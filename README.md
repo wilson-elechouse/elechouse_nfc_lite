@@ -1,6 +1,6 @@
 # ELECHOUSE NFC Lite
 
-Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), [Ultralight AES](ULTRALIGHT_AES.md), [NTAG213/215/216](NTAG21X.md), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md) and ISO 15693 tags. Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
+Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), [Ultralight AES](ULTRALIGHT_AES.md), [NTAG213/215/216](NTAG21X.md), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md), [FeliCa Lite-S](FELICA_LITE_S.md) and ISO 15693 tags. Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
 
 [Examples](#examples) · [API guide](#api-guide) · [S50 NDEF](#s50-ndef) · [ICODE DNA](ICODE_DNA.md) · [Build and test](TESTING.md)
 
@@ -9,6 +9,8 @@ Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read 
 1. Install this folder in the Arduino sketchbook's `libraries` directory or pass it to Arduino CLI with `--library`.
 2. Disconnect power. Leave both solder jumpers open. Connect the module to the ESP32-S3 SuperMini by **signal name** using 3.3 V power and logic.
 3. Upload [ReadUID](examples/ReadUID/ReadUID.ino), open the USB serial monitor at 115200 baud and place one tag on the reader. The module uses 9600 baud, 8N1. Adjust the serial port, GPIOs and RGB LED pin (GPIO48) for other boards.
+
+For a FeliCa Lite-S card, upload [FelicaLiteSBench](examples/FelicaLiteSBench/FelicaLiteSBench.ino) and follow the [NFC-F test guide](FELICA_LITE_S.md). The ReadUID sketch polls Type A and Type V.
 
 The EVT3 board uses an 8-pin U2 connector (HCZZ0001-8, 1.25 mm pitch). For four-wire UART, connect pins **2, 3, 4 and 7**. Identify pin 1 before applying power.
 
@@ -54,6 +56,7 @@ void loop() {
 
 For automatic Type A and Type V detection, use `poll(Target&)` as in [ReadUID](examples/ReadUID/ReadUID.ino).
 For Type B, use [NfcLiteTypeB](TYPE_B.md) and the dedicated TypeBBench sketch.
+For NFC-F, use [NfcLiteFelicaLiteS](FELICA_LITE_S.md) with one FeliCa Lite-S card.
 For NTAG 424 DNA, use [NfcLiteNtag424](NTAG424.md) with Type A and ISO-DEP.
 For MF0AES20 and MF0AESH20, use [NfcLiteUltralightAES](ULTRALIGHT_AES.md).
 For MIFARE Ultralight EV1, use [NfcLiteUltralightEV1](ULTRALIGHT_EV1.md) with MF0UL11 or MF0UL21.
@@ -82,6 +85,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | [DnaBench](examples/DnaBench/DnaBench.ino) | Waits for commands. Supports backups, signatures, Type 5 NDEF, counters, EAS and optional AES provisioning. See the [DNA guide](ICODE_DNA.md). |
 | [DesfireBench](examples/DesfireBench/DesfireBench.ino) | Inspects DESFire cards, checksums public files and reads Type 4 NDEF metadata. The optional [host test](DESFIRE.md) uses a disposable application and can consume free memory even after deletion. |
 | [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino) | Reads NTAG 424 DNA metadata. The [host tool](NTAG424.md) verifies the NXP signature, backs up files and runs reversible NDEF and AES tests. |
+| [FelicaLiteSBench](examples/FelicaLiteSBench/FelicaLiteSBench.ino) | The [host tool](FELICA_LITE_S.md) compares individual and grouped reads, tests user blocks and Type 3 NDEF, then restores the original data. Writes and restores increase the permanent WCNT counter. |
 | [UltralightAESBench](examples/UltralightAESBench/UltralightAESBench.ino) | The [host tool](ULTRALIGHT_AES.md) verifies the AES family signature, compares pages and counters, and runs transport authentication and reversible page and NDEF tests. |
 | [UltralightEV1Bench](examples/UltralightEV1Bench/UltralightEV1Bench.ino) | The [host tool](ULTRALIGHT_EV1.md) verifies EV1 signatures, compares counter and tearing status, backs up pages and runs reversible page and NDEF tests. |
 | [Ntag21xBench](examples/Ntag21xBench/Ntag21xBench.ino) | The [host tool](NTAG21X.md) checks NXP signatures, compares READ with FAST_READ and tests user pages and NDEF on NTAG213, NTAG215 and NTAG216. Each round restores and verifies the original image. |
@@ -107,6 +111,7 @@ See [NfcLite.h](src/NfcLite.h), [NfcLiteNdef.h](src/NfcLiteNdef.h) and [NfcLiteD
 | Exchange raw frames | `transceive` exchanges one byte-aligned Type A frame of up to 64 bytes with optional hardware CRC. Authenticate again afterward. Raw frames bypass block write guards. PN532 host commands, SAM and card emulation are outside the scope of this library. |
 | Inspect DESFire | [NfcLiteDesfire](DESFIRE.md) supports ISO-DEP activation, chained responses, version and memory queries, applications, file settings, plain reads and Type 4 metadata. |
 | Use NTAG 424 DNA | [NfcLiteNtag424](NTAG424.md) supports static Type 4 NDEF, file and key metadata, Read_Sig, EV2First and AES Full access to the proprietary file on ESP32. |
+| Use FeliCa Lite-S | [NfcLiteFelicaLiteS](FELICA_LITE_S.md) polls NFC-F, reads IDm, PMm and system information, verifies user block writes and updates Type 3 NDEF messages up to 208 bytes. |
 | Use Ultralight AES | [NfcLiteUltralightAES](ULTRALIGHT_AES.md) supports Type 2 pages, NDEF, counters, signatures and VCSL. ESP32 adds three-pass AES authentication and CMAC messaging. |
 | Use Ultralight EV1 | [NfcLiteUltralightEV1](ULTRALIGHT_EV1.md) supports page I/O, NDEF, three counters, tearing flags, VCSL, signatures and password verification. PN532-style page methods also work on a selected EV1. |
 | Use NTAG21x | [NfcLiteNtag21x](NTAG21X.md) supports page I/O, Type 2 NDEF, counters, original signatures and password verification. Use `mifareultralight_ReadPage` and `mifareultralight_WritePage` on a selected NTAG213/215/216. |

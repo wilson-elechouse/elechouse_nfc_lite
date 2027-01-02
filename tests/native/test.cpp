@@ -5,6 +5,7 @@
 #include "NfcLiteNtag21x.h"
 #include "NfcLiteUltralightEV1.h"
 #include "NfcLiteUltralightAES.h"
+#include "NfcLiteFelicaLiteS.h"
 #include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
@@ -67,6 +68,9 @@ struct Device : NfcLiteBus {
   Fault fault=OK;
   U regs[3][64]={}, page=0, next=0;
   V fifo, vData={11,12,13,14};
+  V fMemory;
+  bool fWarning=false;
+  void typeF(const V &tx);
   V srUid={1,2,3,4,5,0x31,2,0xD0}, srMemory=V(68,0xFF);
   bool standardB=false, wrongEcho=false, dropSrWrite=false;
   int srCrc=0;
@@ -248,6 +252,9 @@ struct Device : NfcLiteBus {
     if(dna) { dnaCommand(tx); return; }
     if(ntagSize && tx[0]!=0x52 && tx[0]!=0x26 && tx[0]!=0x93 && tx[0]!=0x95) {
       type2(tx); return;
+    }
+    if(r[0x12]==0x91 || r[0x12]==0xA1) {
+      typeF(tx); return;
     }
     if(r[0x12]==0x83) {
       assert(r[0x13]==0x83 && r[0x11]==0x3F && !r[0x15] && r[0x1E]==0x13);
@@ -809,11 +816,13 @@ void ntag424Tests() {
 #include "ntag21x.inc"
 #include "ultralight_ev1.inc"
 #include "ultralight_aes.inc"
+#include "felica.inc"
 
 int main() {
   ntag21xTests();
   ultralightEV1Tests();
   ultralightAESTests();
+  felicaTests();
   ntag424Tests();
   typeb_bench_test::test();
   typeBTests();

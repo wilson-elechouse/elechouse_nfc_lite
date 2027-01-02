@@ -28,6 +28,8 @@ For [NTAG 424 DNA](NTAG424.md), install `pyserial` and `cryptography` and run `p
 
 ## ESP32-S3 SuperMini
 
+For [FeliCa Lite-S](FELICA_LITE_S.md), use `examples/FelicaLiteSBench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_felica_lite_s_bench.py`. The native suite exercises NFC-F framing, card selection, permissions, lost acknowledgments, NDEF recovery and switching back to Type A. The Python suite simulates interruption after every forward and recovery block write. On a real tag, every write to a user block, including restoration, can permanently advance WCNT. See the [hardware results](FELICA_LITE_S.md#hardware-results) before running the write tests.
+
 For [Ultralight AES](ULTRALIGHT_AES.md), use `examples/UltralightAESBench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_ultralight_aes_bench.py`. Host tests cover the NXP example, both version subtypes, the configuration checks, interrupted writes and recovery. The ESP32 example reports `AN13452=1` when the authentication and CMAC test vectors pass. The MF0AES20 UART test used the existing plain messaging configuration.
 
 For [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), use `examples/UltralightEV1Bench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_ultralight_ev1_bench.py`. The host tests exercise both memory sizes, blank OTP, signature checks and interrupted recovery. The native suite covers both capacitance variants, cross-family rejection, page boundaries, lock mapping, counters, tearing flags, VCSL and NDEF capacity. The UART test card was an MF0UL11.

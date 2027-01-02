@@ -120,6 +120,7 @@ private:
   friend class NfcLiteType2;
   friend class NfcLiteUltralightAES;
   friend class NfcLiteTypeB;
+  friend class NfcLiteFelicaLiteS;
   uint32_t selectionId_ = 0;
   uint8_t tagError_ = 0;
   bool inventoryV(TagV &tag, bool filter, uint8_t afi);
@@ -127,7 +128,7 @@ private:
                 uint8_t expected = 0xFF, bool option = false);
   bool bulkV(const TagV *tag, uint8_t op, uint8_t first, uint16_t count,
              uint8_t stride, uint8_t *data, size_t capacity);
-  enum class Op : uint8_t { Wake, Anti, Select, Auth, Write, Read, Halt, V, Raw, Dep, B, Counter };
+  enum class Op : uint8_t { Wake, Anti, Select, Auth, Write, Read, Halt, V, Raw, Dep, B, Counter, F212, F424 };
   enum class Stage : uint8_t {
     Idle, FieldWait, Configure, Push, Command, Trigger, Wait, AuthStatus,
     ErrorBits, Level, Bits, Pop, CollisionPos, Done
@@ -143,7 +144,7 @@ private:
   Error error_ = Error::None;
   uint8_t version_ = 0, fieldOff_ = 0x80, gain_ = 4, rfError_ = 0;
   uint8_t authSector_ = 0xFF, retries_ = 0xFF, baseline_ = 0, irqMask_ = 0x80;
-  bool active_ = false, polling_ = false, vMode_ = false, bMode_ = false, wakeAll_ = true;
+  bool active_ = false, polling_ = false, vMode_ = false, bMode_ = false, fMode_ = false, wakeAll_ = true;
   Card selected_ = {};
   Frame frame_;
   uint8_t level_ = 0, known_ = 0, part_[5] = {};

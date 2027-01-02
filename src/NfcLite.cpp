@@ -94,10 +94,11 @@ bool NfcLite::configure(bool typeV) {
       !wr(RfCfg, typeV ? 0x74 : uint8_t((gain_ << 4) | 4))) return false;
   vMode_ = typeV;
   bMode_ = false;
+  fMode_ = false;
   return ok();
 }
 bool NfcLite::setReceiveGain(uint8_t level) {
-  if (level > 7 || vMode_ || bMode_) return fail(Error::Argument);
+  if (level > 7 || vMode_ || bMode_ || fMode_) return fail(Error::Argument);
   if (polling_) return fail(Error::Busy);
   if (!wr(RfCfg, uint8_t((level << 4) | 4))) return false;
   gain_ = level;
@@ -116,7 +117,7 @@ bool NfcLite::inRelease() {
   const bool off = wr(Field, fieldOff_);
   if (off) active_ = false;
   const bool cleared = wr(Status2, 0);
-  if (bMode_ && !reset()) return false; // Restore Type A CRC, modulation and analog settings.
+  if ((bMode_ || fMode_) && !reset()) return false; // Restore Type A framing and analog settings.
   if (!stopped || !off || !cleared) return fail(Error::Bus);
   return ok();
 }
@@ -145,10 +146,12 @@ void NfcLite::advance() {
   switch (f.stage) {
     case Stage::Configure: {
       const bool noCrc = f.op == Op::Anti || f.op == Op::Wake || f.op == Op::Raw;
-      const uint8_t tx = f.op == Op::B ? 0x83 : typeV ? 0x82 : noCrc ? 0 : 0x80;
+      const bool typeF=f.op==Op::F212 || f.op==Op::F424;
+      const uint8_t tx = typeF ? (f.op==Op::F212 ? 0x91 : 0xA1) :
+                         f.op == Op::B ? 0x83 : typeV ? 0x82 : noCrc ? 0 : 0x80;
       const uint8_t rx = (f.op == Op::Write || f.op == Op::Halt || f.op == Op::Counter) ? 0 : tx;
       // Counts of 302 us. EEPROM programming requires a longer response window.
-      const uint8_t ticks = f.op == Op::B ? 64 : typeV ? (f.data[1] == 0x01 ? 32 : 100)
+      const uint8_t ticks = typeF ? 100 : f.op == Op::B ? 64 : typeV ? (f.data[1] == 0x01 ? 32 : 100)
                                  : f.op == Op::Dep ? uint8_t(f.depTicks) : (f.op == Op::Write ? 32 : 16);
       const uint8_t regs[] = {Cmd,Control,Tx,Rx,ReloadL,Framing,Irq,FifoLevel};
       const uint8_t vals[] = {0,0x90,tx,rx,ticks,f.framing,0x7F,0x80};
