@@ -93,10 +93,11 @@ bool NfcLite::configure(bool typeV) {
       !wr(Driver, typeV ? 0x06 : 0x24) ||
       !wr(RfCfg, typeV ? 0x74 : uint8_t((gain_ << 4) | 4))) return false;
   vMode_ = typeV;
+  bMode_ = false;
   return ok();
 }
 bool NfcLite::setReceiveGain(uint8_t level) {
-  if (level > 7 || vMode_) return fail(Error::Argument);
+  if (level > 7 || vMode_ || bMode_) return fail(Error::Argument);
   if (polling_) return fail(Error::Busy);
   if (!wr(RfCfg, uint8_t((level << 4) | 4))) return false;
   gain_ = level;
@@ -115,7 +116,9 @@ bool NfcLite::inRelease() {
   const bool off = wr(Field, fieldOff_);
   if (off) active_ = false;
   const bool cleared = wr(Status2, 0);
-  return stopped && off && cleared && ok();
+  if (bMode_ && !reset()) return false; // Restore Type A CRC, modulation and analog settings.
+  if (!stopped || !off || !cleared) return fail(Error::Bus);
+  return ok();
 }
 
 // One shared transaction engine for blocking commands and cooperative polling.
@@ -142,10 +145,10 @@ void NfcLite::advance() {
   switch (f.stage) {
     case Stage::Configure: {
       const bool noCrc = f.op == Op::Anti || f.op == Op::Wake || f.op == Op::Raw;
-      const uint8_t tx = typeV ? 0x82 : noCrc ? 0 : 0x80;
+      const uint8_t tx = f.op == Op::B ? 0x83 : typeV ? 0x82 : noCrc ? 0 : 0x80;
       const uint8_t rx = (f.op == Op::Write || f.op == Op::Halt) ? 0 : tx;
       // Counts of 302 us. EEPROM programming requires a longer response window.
-      const uint8_t ticks = typeV ? (f.data[1] == 0x01 ? 32 : 100)
+      const uint8_t ticks = f.op == Op::B ? 64 : typeV ? (f.data[1] == 0x01 ? 32 : 100)
                                  : f.op == Op::Dep ? uint8_t(f.depTicks) : (f.op == Op::Write ? 32 : 16);
       const uint8_t regs[] = {Cmd,Control,Tx,Rx,ReloadL,Framing,Irq,FifoLevel};
       const uint8_t vals[] = {0,0x90,tx,rx,ticks,f.framing,0x7F,0x80};

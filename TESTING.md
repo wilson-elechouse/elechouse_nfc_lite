@@ -22,6 +22,8 @@ To test the DNA host tool's backup and write checks, install pyserial with `pyth
 
 The DESFire client tests require pyserial and pycryptodome. Run `python tests/test_desfire_bench.py` to check the UID and capacity gates, host-assisted cleanup, checksum comparisons and write opt-in. See the [DESFire guide](DESFIRE.md) for hardware results and the free memory warning.
 
+The native suite also runs the TypeBBench sketch with simulated USB, UART and EEPROM. Run `python tests/test_typeb_bench.py` with pyserial installed to test the [Type B client](TYPE_B.md), including interrupted writes and recovery checks.
+
 ## ESP32-S3 SuperMini
 
 Install Arduino CLI, the Arduino ESP32 core, Python 3 and pyserial. Adjust the CLI path, serial port and backup directory for your machine. **Uploading replaces the program on the ESP32.** Close the serial monitor before running the Python tools.

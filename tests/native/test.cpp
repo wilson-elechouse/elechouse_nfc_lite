@@ -1,6 +1,7 @@
 #include "NfcLite.h"
 #include "NfcLiteDna.h"
 #include "NfcLiteDesfire.h"
+#include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
 #include "NfcLiteNdef.h"
@@ -62,6 +63,9 @@ struct Device : NfcLiteBus {
   Fault fault=OK;
   U regs[3][64]={}, page=0, next=0;
   V fifo, vData={11,12,13,14};
+  V srUid={1,2,3,4,5,0x31,2,0xD0}, srMemory=V(68,0xFF);
+  bool standardB=false, wrongEcho=false, dropSrWrite=false;
+  int srCrc=0;
   std::array<std::array<U,16>,64> mem{};
   int writes=0, failedWrite=0, lostAck=0, ops=0;
   int levels=1, halted=0, sector=-1;
@@ -190,6 +194,31 @@ struct Device : NfcLiteBus {
     if(fault==TIMEOUT) { r[4]=0; return; }
     if(fault==FIFO_OVER) { fifo.resize(65); return; }
     if(dna) { dnaCommand(tx); return; }
+    if(r[0x12]==0x83) {
+      assert(r[0x13]==0x83 && r[0x11]==0x3F && !r[0x15] && r[0x1E]==0x13);
+      assert((r[0x26]&0x8F)==4 && regs[1][16]==0 && (r[0x14]&3)==3);
+      if(tx[0]==8 && srCrc>0) { --srCrc; r[6]=4; return; }
+      if(tx[0]==5) {
+        assert(tx.size()==3 && (tx[2]==0 || tx[2]==8));
+        if(standardB) fifo={0x50,1,2,3,4,5,6,7,8,0,0x81,0x81};
+        else r[4]=0x45;
+      } else if(tx==V{6,0}) fifo={42};
+      else if(tx==V{14,42}) fifo={U(wrongEcho?21:42)};
+      else if(tx==V{11}) fifo=srUid;
+      else {
+        U b=tx.at(1);
+        assert(b<16 || b==255);
+        auto p=srMemory.begin()+4*(b==255?16:b);
+        if(tx[0]==8) {assert(tx.size()==2);fifo.assign(p,p+4);}
+        else {
+          assert(tx[0]==9 && tx.size()==6 && b!=5 && b!=6 && b<16);
+          ++writes;
+          if(!dropSrWrite) std::copy(tx.begin()+2,tx.end(),p);
+          r[4]=0x45;
+        }
+      }
+      return;
+    }
     if(fault==BAD_SAK && !dep.empty() && tx[0]!=0x52 && tx[0]!=0x93 && tx[0]!=0x95) {
       assert(dep.front().first==tx);
       if(tx[0]!=0xE0) depTicks.push_back((unsigned(r[0x2C])<<8)|r[0x2D]);
@@ -600,7 +629,60 @@ void desfireTests() {
   assert(!dev.regs[0][0x2C] && dev.dep.empty());
   puts("PASS DESFire / ISO-DEP / WTX / file I/O / temporary application guards");
 }
+void typeBTests() {
+  Device dev;
+  NfcLite n(dev);
+  NfcLiteTypeB b(n);
+  NfcLiteTypeB::Tag t;
+  NfcLiteTypeB::Image image;
+  NfcLiteTypeB::Block data={1,2,3,4},readback;
+  assert(n.begin());
+  dev.standardB=true;
+  assert(b.request(t,false) && t.kind==NfcLiteTypeB::Kind::IsoB && t.atqb[4]==4);
+  assert(!b.writeVerified(t,7,data) && !b.readImage(t,image));
+  dev.standardB=false;
+  dev.wrongEcho=true;
+  assert(!b.poll(t) && n.lastError()==Error::Frame);
+  dev.wrongEcho=false;
+  dev.srMemory[20]=0xFE;
+  assert(b.poll(t) && t.isSrt512() && t.uid[7]==1 && t.chipId==42);
+  assert(b.readImage(t,image) && image.factoryBlank());
+  assert(!b.setGain(8));
+  dev.srCrc=2;
+  assert(b.readBlock(t,7,readback) && b.readRetries()==2);
+  dev.srCrc=3;
+  assert(!b.readBlock(t,7,readback) && b.readRetries()==4 && n.lastRfError()==4);
+  assert(dev.srCrc==0 && dev.writes==0);
+  for(U address:V{5,6,16,255}) assert(!b.writeVerified(t,address,data));
+  assert(!b.readBlock(t,16,readback));
+  dev.srMemory[66]=0x7F;
+  assert(!b.writeVerified(t,7,data) && n.lastError()==Error::Protected);
+  assert(b.readImage(t,image) && image.locked(7) && !image.factoryBlank());
+  dev.srMemory[66]=0xFF;
+  dev.srUid[1]++;
+  assert(!b.writeVerified(t,7,data) && n.lastError()==Error::WrongCard && !dev.writes);
+  dev.srUid[1]--;
+  dev.dropSrWrite=true;
+  assert(!b.writeVerified(t,7,data) && n.lastError()==Error::Verify && dev.writes==1);
+  dev.dropSrWrite=false;
+  assert(b.writeVerified(t,7,data) && dev.writes==2);
+  assert(b.readBlock(t,7,readback) && !memcmp(data,readback,4));
+  assert(b.writeVerified(t,7,data) && dev.writes==2);
+  assert(b.release() && !b.readImage(t,image));
+  assert(b.selectSR(t));
+  Card c;
+  assert(n.poll(c) && c.isS50() && !b.writeVerified(t,7,data));
+  assert(b.selectSR(t));
+  dev.typeV=true;
+  NfcLite::TagV v;
+  assert(n.iso15693_Inventory(v) && !b.readImage(t,image));
+  puts("PASS Type B / ATQB / SRT512 / protected blocks / verify / B to A and V");
+}
+#include "typeb_bench.inc"
+
 int main() {
+  typeb_bench_test::test();
+  typeBTests();
   desfireTests();
   dnaTests();
   transports();

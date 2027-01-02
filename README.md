@@ -1,6 +1,6 @@
 # ELECHOUSE NFC Lite
 
-Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [DESFire](DESFIRE.md) and ISO 15693 tags, work with NDEF records, and use AES authentication with [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
+Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md) and ISO 15693 tags, work with NDEF records, and use AES authentication with [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
 
 [Examples](#examples) · [API guide](#api-guide) · [S50 NDEF](#s50-ndef) · [ICODE DNA](ICODE_DNA.md) · [Build and test](TESTING.md)
 
@@ -23,7 +23,7 @@ The EVT3 board uses an 8-pin U2 connector (HCZZ0001-8, 1.25 mm pitch). For four-
 | 7 | TX / MISO / SCL | GPIO13, RX1 |
 | 8 | RST / NRSTPD | GPIO5, optional open-drain output |
 
-[DnaBench](examples/DnaBench/DnaBench.ino) and [DesfireBench](examples/DesfireBench/DesfireBench.ino) also configure IRQ (pin 1) and RST (pin 8) by default.
+[DnaBench](examples/DnaBench/DnaBench.ino), [DesfireBench](examples/DesfireBench/DesfireBench.ino) and [TypeBBench](examples/TypeBBench/TypeBBench.ino) also configure IRQ (pin 1) and RST (pin 8) by default.
 
 ### Read a Type A UID
 
@@ -53,6 +53,7 @@ void loop() {
 ```
 
 For automatic Type A and Type V detection, use `poll(Target&)` as in [ReadUID](examples/ReadUID/ReadUID.ino).
+For Type B, use [NfcLiteTypeB](TYPE_B.md) and the dedicated TypeBBench sketch.
 
 ## Interface selection and pull-ups
 
@@ -76,6 +77,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | [VerifyLoop](examples/VerifyLoop/VerifyLoop.ino) | Starts read-only. Send `w` to bind to one UID and repeatedly save block 4, write random data, compare it and restore the block. Send `s` to stop. The LED turns green on success. A missing or different tag or a failed comparison stops writes and turns the LED off. |
 | [DnaBench](examples/DnaBench/DnaBench.ino) | Waits for commands. Supports backups, signatures, Type 5 NDEF, counters, EAS and optional AES provisioning. See the [DNA guide](ICODE_DNA.md). |
 | [DesfireBench](examples/DesfireBench/DesfireBench.ino) | Inspects DESFire cards, checksums public files and reads Type 4 NDEF metadata. The optional [host test](DESFIRE.md) uses a disposable application and can consume free memory even after deletion. |
+| [TypeBBench](examples/TypeBBench/TypeBBench.ino) | Reads ATQB or an ST SR UID. [SRT512 tests](TYPE_B.md) include full backups, gain scans and a reversible block 7 test on a blank card. |
 | [S50Bench](examples/S50Bench/S50Bench.ino) | Works with the [Python tool](tools/s50_bench.py) for diagnostics, backups, block 4 tests, NDEF, recovery and power tests. Waits for commands. |
 | [LPCDIRQ](examples/LPCDIRQ/LPCDIRQ.ino) | Requires IRQ. Calibrates with no tag present, waits for an interrupt or timeout, leaves low-power card detection and polls again. |
 

@@ -4,7 +4,7 @@
 bool NfcLite::startPassiveTargetIDDetection(uint8_t type, bool wakeAll) {
   if (type != ISO14443A) return fail(Error::Argument);
   if (polling_) return fail(Error::Busy);
-  if ((wakeAll && active_) || vMode_ || selected_.length) {
+  if ((wakeAll && active_) || vMode_ || bMode_ || selected_.length) {
     if (!inRelease()) return false;
   }
   if (vMode_ && !configure(false)) return false;
@@ -229,7 +229,7 @@ bool NfcLite::readSector(uint8_t sector, uint8_t *data) {
 bool NfcLite::transceive(const uint8_t *tx, uint8_t txLen, uint8_t *rx,
                          uint8_t capacity, uint8_t &length, bool crc) {
   length = 0;
-  if (!rx || !capacity || !active_ || vMode_) return fail(Error::Argument);
+  if (!rx || !capacity || !active_ || vMode_ || bMode_) return fail(Error::Argument);
   authSector_ = 0xFF; // a raw command may change the card state
   if (!run(crc ? Op::Read : Op::Raw, tx, txLen, 0)) return false;
   if (frame_.count > capacity) return fail(Error::Argument);
