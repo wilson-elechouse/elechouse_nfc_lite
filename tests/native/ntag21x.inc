@@ -35,6 +35,10 @@ void ntag21xTests() {
     access.header[10]=16; access.header[11]=128; access.tail[0]=1;
     assert(access.locked(m,4) && access.locked(m,15) && access.locked(m,16));
     assert(access.locked(m,17) && access.locked(m,18)==(size!=15));
+    if (size==17) {
+      access.tail[0]=0x80;
+      assert(access.locked(m,128) && access.locked(m,129) && !access.locked(m,127));
+    }
     assert(!tag.readPage(m.pages(),buf) && !tag.fastRead(1,m.pages(),buf,sizeof(buf)));
     assert(!tag.fastRead(0,15,buf,59) && !tag.fastRead(0,0,buf,1));
     assert(tag.fastRead(0,m.pages(),buf,sizeof(buf)));
@@ -73,6 +77,25 @@ void ntag21xTests() {
     U scratch[872];
     size_t n=0;
     assert(tag.readNdef(buf,sizeof(buf),n,scratch,sizeof(scratch)) && n==0);
+    if (size==17) {
+      // The eight user bytes beyond the CC must survive even a full NDEF update.
+      V outside(dev.pages.begin()+512,dev.pages.end());
+      for (size_t len: {254u,255u,492u}) {
+        V msg(len,U(len));
+        assert(tag.writeNdef(uid,msg.data(),msg.size(),scratch,sizeof(scratch)));
+        assert(tag.readNdef(buf,sizeof(buf),n,scratch,sizeof(scratch)) && n==len);
+        assert(!memcmp(buf,msg.data(),len) && dev.pages[16]==3);
+        if (len<255) assert(dev.pages[17]==254 && dev.pages[16+2+len]==0xFE);
+        else {
+          assert(dev.pages[17]==255 && size_t(dev.pages[18])*256+dev.pages[19]==len);
+          if (len<492) assert(dev.pages[16+4+len]==0xFE);
+        }
+        assert(std::equal(outside.begin(),outside.end(),dev.pages.begin()+512));
+        const int writes=dev.writes;
+        assert(!tag.writeNdef(uid,buf,493,scratch,sizeof(scratch)) && dev.writes==writes);
+      }
+      assert(tag.writeNdef(uid,nullptr,0,scratch,sizeof(scratch)));
+    }
     const int start=size==15?21:16;
     dev.pages[start+2]=0x45;
     assert(tag.readNdef(buf,sizeof(buf),n,scratch,sizeof(scratch)) && n==0);

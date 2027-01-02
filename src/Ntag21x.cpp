@@ -137,8 +137,6 @@ bool NfcLiteNtag21x::readAccess(Access &access) {
 
 bool NfcLiteNtag21x::put(uint8_t page,const uint8_t *data) {
   uint8_t cmd[6]={0xA2,page},check[4];
-  if (!fastRead(page,1,check,4)) return false;
-  if (!memcmp(check,data,4)) return true;
   memcpy(cmd+2,data,4);
   if (!n_.run(NfcLite::Op::Write,cmd,6,1) || !fastRead(page,1,check,4)) return false;
   return !memcmp(check,data,4) || fail(Err21::Verify);
@@ -163,15 +161,27 @@ bool NfcLiteNtag21x::update(const Uid &uid,uint8_t first,uint8_t count,
   for (int p=first;p<first+count;p++)
     if (a.locked(model_,uint8_t(p))) return fail(Err21::Protected);
   const int commit=lengthByte<0 ? -1 : lengthByte/4;
+  Page empty={};
   if (commit>=0) {
-    Page empty;
-    if (!fastRead(uint8_t(first+commit),1,empty,4)) return false;
-    empty[lengthByte%4]=0;
-    if (!put(uint8_t(first+commit),empty)) return false;
+    const uint8_t page=uint8_t(first+commit);
+    if (!fastRead(page,1,empty,4)) return false;
+    if (empty[lengthByte%4]) {
+      empty[lengthByte%4]=0;
+      if (!put(page,empty)) return false;
+    }
   }
-  for (int i=0;i<count;i++)
-    if (i!=commit && !put(uint8_t(first+i),data+4*i)) return false;
-  return commit<0 || put(uint8_t(first+commit),data+4*commit);
+  // Compare in FIFO-sized batches. Each changed page still gets its own ACK and readback.
+  uint8_t before[60];
+  for (int start=0;start<count;start+=15) {
+    const uint8_t take=uint8_t(count-start>15?15:count-start);
+    if (!fastRead(uint8_t(first+start),take,before,sizeof(before))) return false;
+    for (int i=start;i<start+take;++i) {
+      if (i!=commit && memcmp(before+4*(i-start),data+4*i,4) &&
+          !put(uint8_t(first+i),data+4*i)) return false;
+    }
+  }
+  return commit<0 || !memcmp(empty,data+4*commit,4) ||
+         put(uint8_t(first+commit),data+4*commit);
 }
 
 bool NfcLite::mifareultralight_ReadPage(uint8_t page,uint8_t *data) {

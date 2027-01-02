@@ -80,7 +80,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | [DnaBench](examples/DnaBench/DnaBench.ino) | Waits for commands. Supports backups, signatures, Type 5 NDEF, counters, EAS and optional AES provisioning. See the [DNA guide](ICODE_DNA.md). |
 | [DesfireBench](examples/DesfireBench/DesfireBench.ino) | Inspects DESFire cards, checksums public files and reads Type 4 NDEF metadata. The optional [host test](DESFIRE.md) uses a disposable application and can consume free memory even after deletion. |
 | [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino) | Reads NTAG 424 DNA metadata. The [host tool](NTAG424.md) verifies the NXP signature, backs up files and runs reversible NDEF and AES tests. |
-| [Ntag21xBench](examples/Ntag21xBench/Ntag21xBench.ino) | Identifies NTAG21x and reads the signature. The [host tool](NTAG21X.md) verifies the signature, compares READ with FAST_READ and runs reversible NTAG213 tests. |
+| [Ntag21xBench](examples/Ntag21xBench/Ntag21xBench.ino) | Identifies NTAG21x layouts. The [host tool](NTAG21X.md) checks NXP signatures, compares READ with FAST_READ and tests NTAG213 and NTAG215 user pages with verified restoration. |
 | [TypeBBench](examples/TypeBBench/TypeBBench.ino) | Reads ATQB or an ST SR UID. [SRT512 tests](TYPE_B.md) include full backups, gain scans and a reversible block 7 test on a blank card. |
 | [S50Bench](examples/S50Bench/S50Bench.ino) | Works with the [Python tool](tools/s50_bench.py) for diagnostics, backups, block 4 tests, NDEF, recovery and power tests. Waits for commands. |
 | [LPCDIRQ](examples/LPCDIRQ/LPCDIRQ.ino) | Requires IRQ. Calibrates with no tag present, waits for an interrupt or timeout, leaves low-power card detection and polls again. |

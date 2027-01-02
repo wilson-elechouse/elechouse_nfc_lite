@@ -18,28 +18,38 @@ class Reader:
         self.state = image
         self.writes = 0
         self.stop_after = 0
+        self.packet = b""
 
     def reset_input_buffer(self):
+        assert not self.packet
         self.lines = []
 
     def write(self, packet):
         if packet in (b"v", b"b"):
             self.lines = ["DATA=" + self.state.hex(), "READ_MATCH=1"]
         else:
-            assert packet.startswith(b"WRITE:")
+            self.packet += packet
+            packet = self.packet
+            large = packet.startswith(b"T215!:")
+            assert large or packet.startswith(b"WRITE:")
+            header = 42 if large else 41
+            n = int.from_bytes(packet[46:6+header], "little")
+            if len(packet) < 6 + header + n + 8:
+                return
+            self.packet = b""
             body = packet[6:-8]
             assert b.digest(body)[:8] == packet[-8:]
-            assert b.validate(self.state)[1] == body[1:8]
+            assert b.geometry(self.state)[1] == body[1:8]
             assert body[8:40] == b.digest(self.state)
-            action, value = body[0], body[41:]
-            assert len(value) == body[40]
+            action, value = body[0], body[header:]
+            assert len(value) == n
             if action == 3:
                 self.lines.append("PWD_AUTH=1")
             else:
                 self.writes += 1
                 pos = 5 if self.state[b.START:].startswith(b.CONTROL) else 0
                 if action == 2:
-                    target = self.state[:b.START] + value + self.state[b.END:]
+                    target = self.state[:b.START] + value + self.state[-12:]
                 else:
                     target = b.changed(self.state, pos, action, value)
                 if action in (1, 4):
@@ -73,6 +83,13 @@ class BenchTests(unittest.TestCase):
         pages[16:24] = b.CONTROL + b"\x03\x00\xfe"
         pages[167] = 255
         self.base = bytes.fromhex("0004040201000f03") + key.sign_digest(uid) + pages
+        memory = bytearray(532)
+        memory[:16] = pages[:16]
+        memory[14] = 0x3E
+        memory[16:19] = bytes([3, 0, 0xFE])
+        memory[512:520] = b"outside!"
+        memory[527] = 255
+        self.big = bytes.fromhex("0004040201001103") + key.sign_digest(uid) + memory
         self.reader = Reader(self.base)
         self.out = redirect_stdout(io.StringIO())
         self.out.__enter__()
@@ -135,6 +152,68 @@ class BenchTests(unittest.TestCase):
             with patch.object(sys, "argv", ["tool", "COM8", name, "save"]), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     b.main()
+
+    @patch("ntag21x_bench.time.sleep")
+    def test_215_round_trip(self, sleep):
+        reader = Reader(self.big)
+        b.backup(reader, self.path)
+        b.test(reader, self.path, self.big)
+        self.assertEqual(reader.writes, 12)
+        self.assertEqual(reader.state, self.big)
+        self.assertFalse(self.pending.exists())
+        sleep.assert_called()
+
+    def test_215_tlv_boundaries(self):
+        for n, header in [(254, "03fe"), (255, "03ff00ff"), (492, "03ff01ec")]:
+            target = b.changed(self.big, 0, 1, bytes([0x89])*n)
+            self.assertTrue(target[b.START:].startswith(bytes.fromhex(header)))
+            self.assertEqual(target[-20:], self.big[-20:])
+            b.check_test(target)
+        with self.assertRaises(RuntimeError):
+            b.changed(self.big, 0, 1, bytes(493))
+        for length in (254, 493):
+            bad = bytearray(self.big)
+            bad[b.START:b.START+4] = b"\3\xff" + length.to_bytes(2, "big")
+            with self.assertRaises(RuntimeError):
+                b.check_test(bytes(bad))
+
+    @patch("ntag21x_bench.time.sleep")
+    def test_215_recovery(self, _):
+        reader = Reader(self.big)
+        name, action, value = list(b.samples(215))[-1]
+        record = self.big + bytes([action]) + value
+        b.store_new(self.pending, record + b.digest(record))
+        target = b.changed(self.big, 0, action, value)
+        intermediate = list(b.stages(self.big, target, 0, action))[90]
+        reader.state = intermediate[:-13] + b"\xff" + intermediate[-12:]
+        with self.assertRaises(RuntimeError):
+            b.restore(reader, self.pending, self.big)
+        self.assertEqual(reader.writes, 0)
+        reader.state = intermediate
+        b.restore(reader, self.pending, self.big)
+        self.assertEqual(reader.state, self.big)
+        self.assertFalse(self.pending.exists())
+
+    def test_public_profile_scope(self):
+        bad = bytearray(self.big)
+        bad[20] ^= 1
+        with self.assertRaises(RuntimeError):
+            b.validate(bytes(bad))
+        with self.assertRaises(RuntimeError):
+            b.public215(self.base)
+        with self.assertRaises(RuntimeError):
+            b.send(self.reader, self.big, 3, b"", b.public215)
+        with self.assertRaises(RuntimeError):
+            b.verify(Reader(bytes(bad)), self.big, b.public215)
+        for offset in (50, 54, 560, 567, 568):
+            image = bytearray(self.big)
+            image[offset] ^= 1
+            with self.assertRaises(RuntimeError):
+                b.public215(bytes(image))
+        with patch.object(sys, "argv", ["tool", "COM8", "auth", "save", "--transport",
+                                        "--public-215"]), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                b.main()
 
 
 if __name__ == "__main__":
