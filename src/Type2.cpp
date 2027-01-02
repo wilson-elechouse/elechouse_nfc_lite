@@ -4,6 +4,7 @@
 using Err2=NfcLite::Error;
 
 const char *NfcLiteType2::Model::name() const {
+  if (ultralightAES()) return version[3]==2 ? "MF0AESH20" : "MF0AES20";
   switch (lastUser) {
     case 15: return version[3]==2 ? "MF0ULH11" : "MF0UL11";
     case 35: return version[3]==2 ? "MF0ULH21" : "MF0UL21";
@@ -38,20 +39,24 @@ bool NfcLiteType2::select() {
 
 bool NfcLiteType2::attach() {
   model_=Model{};
-  authenticated_=false;
+  clearSession();
   const auto &c=n_.selected_;
   if (c.length!=7 || c.sak || c.uid[0]!=4) return fail(Err2::WrongCard);
   const uint8_t getVersion=0x60;
   if (!n_.run(NfcLite::Op::Read,&getVersion,1,8)) return false;
   const uint8_t *v=n_.frame_.data;
-  if (v[0] || v[1]!=4 || v[4]!=1 || v[5] || v[7]!=3) return fail(Err2::WrongCard);
-  if (family_!=Family::Ultralight && v[2]==4 && v[3]==2) {
+  if (v[0] || v[1]!=4 || v[5] || v[7]!=3) return fail(Err2::WrongCard);
+  if ((family_==Family::Ntag || family_==Family::Any) && v[2]==4 && v[3]==2 && v[4]==1) {
     if (v[6]==0x0F) model_.lastUser=39;
     if (v[6]==0x11) model_.lastUser=129;
     if (v[6]==0x13) model_.lastUser=225;
-  } else if (family_!=Family::Ntag && v[2]==3 && (v[3]==1 || v[3]==2)) {
-    if (v[6]==0x0B) model_.lastUser=15;
-    if (v[6]==0x0E) model_.lastUser=35;
+  } else if (v[2]==3 && (v[3]==1 || v[3]==2)) {
+    if ((family_==Family::Ultralight || family_==Family::Any) && v[4]==1) {
+      if (v[6]==0x0B) model_.lastUser=15;
+      if (v[6]==0x0E) model_.lastUser=35;
+    }
+    if ((family_==Family::Aes || family_==Family::Any) && v[4]==4 && v[6]==0x0F)
+      model_.lastUser=39;
   }
   if (!model_.lastUser) return fail(Err2::WrongCard);
   memcpy(model_.version,v,8);
@@ -66,6 +71,7 @@ bool NfcLiteType2::exchange(const uint8_t *tx,uint8_t count,uint8_t *out,uint8_t
 }
 
 bool NfcLiteType2::readSignature(uint8_t (&signature)[32]) {
+  if (model_.ultralightAES()) return fail(Err2::WrongCard);
   const uint8_t cmd[]={0x3C,0};
   return exchange(cmd,2,signature,32);
 }
@@ -87,8 +93,15 @@ bool NfcLiteUltralightEV1::checkTearingEvent(uint8_t index,uint8_t &flag) {
 
 bool NfcLiteType2::counter(uint8_t index,uint32_t &value) {
   if (!current()) return false;
-  if (index>2 || (index!=2 && !model_.ultralightEV1())) return fail(Err2::Argument);
+  if (index>2 || (index!=2 && !model_.ultralightEV1() && !model_.ultralightAES()))
+    return fail(Err2::Argument);
   const uint8_t cmd[]={0x39,index};
+  if (macActive()) {
+    uint8_t data[3];
+    if (!exchange(cmd,2,data,3)) return false;
+    value=data[0] | (uint32_t(data[1])<<8) | (uint32_t(data[2])<<16);
+    return true;
+  }
   n_.tagError_=0;
   // The four-bit NAK has no CRC. Receive raw and verify CRC-A on data replies.
   if (!n_.run(NfcLite::Op::Counter,cmd,2,5)) return false;
@@ -105,6 +118,7 @@ bool NfcLiteType2::counter(uint8_t index,uint32_t &value) {
 
 bool NfcLiteType2::authenticate(const Page &password,const uint8_t (&pack)[2]) {
   if (!current()) return false;
+  if (model_.ultralightAES()) return fail(Err2::WrongCard);
   authenticated_=false;
   uint8_t cmd[5]={0x1B};
   memcpy(cmd+1,password,4);
@@ -139,7 +153,8 @@ bool NfcLiteType2::fastRead(uint8_t first,uint8_t count,uint8_t *out,size_t capa
     return fail(Err2::Argument);
   while (count) {
     // 60 bytes of data plus CRC fit the 64-byte FIFO.
-    const uint8_t take=count>15?15:count;
+    const uint8_t limit=macActive()?13:15;
+    const uint8_t take=count>limit?limit:count;
     const uint8_t cmd[]={0x3A,first,uint8_t(first+take-1)};
     if (!exchange(cmd,3,out,4*take)) return false;
     out+=4*take;
@@ -150,6 +165,7 @@ bool NfcLiteType2::fastRead(uint8_t first,uint8_t count,uint8_t *out,size_t capa
 }
 
 bool NfcLiteType2::readAccess(Access &access) {
+  access.aes=model_.ultralightAES();
   // MF0UL11 goes directly from user pages to CFG0 without a dynamic lock page.
   const uint8_t skip=model_.lastUser==15 ? 4 : 0;
   memset(access.tail,0,4);
@@ -164,7 +180,10 @@ bool NfcLiteType2::readAccess(Access &access) {
 bool NfcLiteType2::put(uint8_t page,const uint8_t *data) {
   uint8_t cmd[6]={0xA2,page},check[4];
   memcpy(cmd+2,data,4);
-  if (!n_.run(NfcLite::Op::Write,cmd,6,1) || !fastRead(page,1,check,4)) return false;
+  if (macActive()) {
+    if (!exchange(cmd,6,nullptr,0)) return false;
+  } else if (!n_.run(NfcLite::Op::Write,cmd,6,1)) return false;
+  if (!fastRead(page,1,check,4)) return false;
   return !memcmp(check,data,4) || fail(Err2::Verify);
 }
 
@@ -181,11 +200,12 @@ bool NfcLiteType2::update(const Uid &uid,uint8_t first,uint8_t count,
   if (first<4 || first+count-1>model_.lastUser) return fail(Err2::Protected);
   Access a;
   if (!readAccess(a)) return false;
-  // EV1 page 3 is one-time programmable. Raw pages also work without a Type 2 CC.
-  const bool checkCC=!model_.ultralightEV1() || a.header[12]==0xE1;
+  // Ultralight page 3 is OTP. Raw pages also work without a Type 2 CC.
+  const bool ntag=!model_.ultralightEV1() && !model_.ultralightAES();
+  const bool checkCC=ntag || a.header[12]==0xE1;
   if ((checkCC && (a.header[12]!=0xE1 || a.header[13]!=0x10 ||
                    a.header[14]*8!=model_.ccBytes() || a.header[15]!=0)) ||
-      (!model_.ultralightEV1() && (a.mirrored() || a.counted())) ||
+      (ntag && (a.mirrored() || a.counted())) ||
       (!authenticated_ && first+count>a.auth0())) return fail(Err2::Protected);
   for (int p=first;p<first+count;p++)
     if (a.locked(model_,uint8_t(p))) return fail(Err2::Protected);
@@ -214,12 +234,12 @@ bool NfcLiteType2::update(const Uid &uid,uint8_t first,uint8_t count,
 }
 
 bool NfcLite::mifareultralight_ReadPage(uint8_t page,uint8_t *data) {
-  NfcLiteType2 tag(*this,NfcLiteType2::Family::Either);
+  NfcLiteType2 tag(*this,NfcLiteType2::Family::Any);
   return tag.attach() && tag.readPage(page,data);
 }
 
 bool NfcLite::mifareultralight_WritePage(uint8_t page,const uint8_t *data) {
-  NfcLiteType2 tag(*this,NfcLiteType2::Family::Either);
+  NfcLiteType2 tag(*this,NfcLiteType2::Family::Any);
   NfcLiteType2::Uid uid;
   if (!tag.attach()) return false;
   memcpy(uid,selected_.uid,7);

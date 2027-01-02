@@ -10,11 +10,15 @@ from unittest.mock import patch
 from ecdsa import SigningKey, SECP128r1
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import ultralight_ev1_bench as b
+from ultralight_ev1_bench import EV1
+from ultralight_bench import digest, store_new
+
+b = EV1()
 
 
 class Reader:
-    def __init__(self, image):
+    def __init__(self, image, profile=b):
+        self.profile = profile
         self.state = image
         self.writes = 0
         self.interrupt = False
@@ -23,20 +27,21 @@ class Reader:
         self.lines = []
 
     def write(self, packet):
+        b = self.profile
         if packet in (b"b", b"v"):
             self.lines = ["DATA="+self.state.hex(), "READ_MATCH=1"]
         else:
-            assert packet[:5] == b"EV1W:"
+            assert packet[:5] == (b"EV1W:" if isinstance(b, EV1) else b"UAES:")
             body = packet[5:-8]
-            assert b.digest(body)[:8] == packet[-8:]
+            assert digest(body)[:8] == packet[-8:]
             uid, size = b.validate(self.state)
-            assert body[1:8] == uid and body[8:40] == b.digest(self.state)
+            assert body[1:8] == uid and body[8:40] == digest(self.state)
             action, data = body[0], body[41:]
             assert body[40] == len(data) <= size
             pos = 5 if self.state[b.START:].startswith(b.CONTROL) else 0
             end = b.START+size
             if action == 3:
-                self.lines.append("PWD_AUTH=1")
+                self.lines.append("PWD_AUTH=1" if isinstance(b, EV1) else "AES_AUTH=1")
             else:
                 self.writes += 1
                 if action == 2:
@@ -143,7 +148,7 @@ class EV1Tests(unittest.TestCase):
         base = self.image(128, 2, b.CONTROL)
         _, action, data = list(b.samples(128, 5))[-1]
         entry = base + bytes([action]) + data
-        b.store_new(self.pending, entry + b.digest(entry))
+        store_new(self.pending, entry + digest(entry))
         target = b.changed(base, 128, 5, 1, data)
         partial = list(b.stages(target, base, 128, 5, 1))[10]
         reader = Reader(partial[:40]+b"\xff"+partial[41:])

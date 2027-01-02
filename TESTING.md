@@ -28,6 +28,8 @@ For [NTAG 424 DNA](NTAG424.md), install `pyserial` and `cryptography` and run `p
 
 ## ESP32-S3 SuperMini
 
+For [Ultralight AES](ULTRALIGHT_AES.md), use `examples/UltralightAESBench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_ultralight_aes_bench.py`. Host tests cover the NXP example, both version subtypes, the configuration checks, interrupted writes and recovery. The ESP32 example reports `AN13452=1` when the authentication and CMAC test vectors pass. The MF0AES20 UART test used the existing plain messaging configuration.
+
 For [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), use `examples/UltralightEV1Bench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_ultralight_ev1_bench.py`. The host tests exercise both memory sizes, blank OTP, signature checks and interrupted recovery. The native suite covers both capacitance variants, cross-family rejection, page boundaries, lock mapping, counters, tearing flags, VCSL and NDEF capacity. The UART test card was an MF0UL11.
 
 For [NTAG21x](NTAG21X.md), use `examples/Ntag21xBench`. Install `pyserial` and `ecdsa>=0.19.1` for `python tests/test_ntag21x_bench.py`. The host suite simulates all three packet formats, partial updates, interrupted recovery and changes outside the NDEF area. The native tests cover lock bits, NAKs, CRC and the 254/255-byte TLV transition. They check that 492-byte and 868-byte messages fill the respective NTAG215 and NTAG216 data areas and that one additional byte causes rejection before any write.

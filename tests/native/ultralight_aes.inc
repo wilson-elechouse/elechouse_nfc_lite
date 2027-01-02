@@ -1,0 +1,71 @@
+void ultralightAESTests() {
+  using A=NfcLiteUltralightAES;
+  const A::Uid uid={4,6,7,1,2,3,4};
+  for (U subtype : V{1,2}) {
+    Device dev;
+    dev.firstUid=4; dev.levels=2;
+    dev.type2Product=3; dev.type2Subtype=subtype; dev.type2Major=4; dev.ntagSize=15;
+    dev.pages.resize(240);
+    const V header={4,6,7,0x8D,1,2,3,4,4,0x48,0,0,0xE1,16,18,0,3,0,254};
+    std::copy(header.begin(),header.end(),dev.pages.begin());
+    auto *p=dev.pages.data();
+    p[167]=60; p[168]=0x8C; p[169]=5;
+    NfcLite reader(dev);
+    NfcLiteNtag21x ntag(reader);
+    NfcLiteUltralightEV1 ev1(reader);
+    A tag(reader);
+    assert(reader.begin() && !ev1.select() && !ntag.select() && tag.select());
+    const auto &m=tag.model();
+    assert(m.ultralightAES() && !m.ultralightEV1() && m.pages()==60);
+    assert(m.configPage()==41 && m.lastUser==39 && m.userBytes()==144 && m.ccBytes()==144);
+    assert(std::string(m.name())==(subtype==1?"MF0AES20":"MF0AESH20"));
+    U sig[48],buf[240],scratch[144],data[]={1,2,3,4};
+    assert(tag.readSignature(sig) && sig[47]==0xAB);
+    U iid[16]={0x12},caps[4]={0x56,0,0,0x78},type=0;
+    iid[15]=0x34;
+    assert(tag.virtualCardSelect(iid,caps,type) && type==5);
+    uint32_t count=0;
+    for (U i=0;i<3;i++) assert(tag.readCounter(i,count) && count==0x030201);
+    assert(!tag.readCounter(3,count));
+    dev.corruptCount=true;
+    assert(!tag.readCounter(0,count) && reader.lastError()==Error::Frame);
+    dev.corruptCount=false;
+    assert(tag.fastRead(0,60,buf,sizeof(buf)) && !memcmp(buf,p,240));
+    assert(!tag.fastRead(59,2,buf,sizeof(buf)) && !tag.readPage(60,buf));
+    A::Access a;
+    assert(tag.readAccess(a) && a.aes && a.auth0()==60 && !a.authLimit() && !a.secureMessaging());
+    p[164]=3; p[170]=16; p[171]=2;
+    assert(tag.readAccess(a) && a.authLimit()==528 && a.secureMessaging() && a.randomId());
+    p[164]=p[170]=p[171]=0;
+    for (int i=0;i<256;i++) if (i<4 || i>39) assert(!tag.writeVerified(uid,U(i),data));
+    for (int bit=0;bit<12;bit++) {
+      p[160+bit/8]=U(1u<<(bit%8));
+      assert(tag.readAccess(a));
+      for (U i=16;i<=39;i++) assert(a.locked(m,i)==((i-16)/2==bit));
+      assert(!tag.writeVerified(uid,U(16+2*bit),data));
+      p[160+bit/8]=0;
+    }
+    p[167]=39;
+    assert(!tag.writeVerified(uid,39,data) && dev.writes==0);
+    p[167]=60;
+    A::Block zero={};
+    assert(!tag.authenticate(A::Key::DataProtection,zero,zero,A::Messaging::Plain));
+    assert(!tag.authenticate(A::Key::UidRetrieval,zero,zero,A::Messaging::Mac));
+    const V original=dev.pages;
+    assert(reader.mifareultralight_WritePage(39,data));
+    assert(reader.mifareultralight_ReadPage(39,buf) && !memcmp(buf,data,4));
+    assert(!reader.mifareultralight_WritePage(40,data));
+    size_t length=0;
+    V full(142,0x55);
+    assert(tag.writeNdef(uid,full.data(),142,scratch,sizeof(scratch)));
+    assert(tag.readNdef(buf,sizeof(buf),length,scratch,sizeof(scratch)) && length==142);
+    assert(!memcmp(buf,full.data(),length));
+    int writes=dev.writes;
+    assert(!tag.writeNdef(uid,buf,143,scratch,sizeof(scratch)) && dev.writes==writes);
+    assert(tag.update(uid,4,36,original.data()+16,144,1) && dev.pages==original);
+    assert(reader.inRelease() && !tag.readPage(4,buf));
+    dev.type2Major=1; dev.type2Product=4; dev.type2Subtype=2;
+    assert(!tag.select() && reader.lastError()==Error::WrongCard);
+  }
+  puts("PASS Ultralight AES / geometry / type guards / counters / signature / 12 lock pairs / NDEF");
+}

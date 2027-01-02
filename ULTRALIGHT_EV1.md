@@ -41,7 +41,7 @@ bool readEV1(NfcLite &reader, uint8_t (&page)[4], uint32_t (&counts)[3]) {
 
 Use the [UART connections](README.md#quick-start-over-uart) and [build instructions](TESTING.md#esp32-s3-supermini) with [UltralightEV1Bench](examples/UltralightEV1Bench/UltralightEV1Bench.ino). The reader runs at 9600 baud. USB uses 115200 baud. The sketch waits for commands and lights GPIO48 green after a successful card operation. A failure leaves the LED off. Use the host output to check the whole run.
 
-Close the serial monitor before using [the client](tools/ultralight_ev1_bench.py). Keep [ntag21x_bench.py](tools/ntag21x_bench.py) alongside it for the shared serial and file helpers. Run each command individually from the repository root and stop on any error.
+Close the serial monitor before using [the client](tools/ultralight_ev1_bench.py). Keep [ultralight_bench.py](tools/ultralight_bench.py) and [ntag21x_bench.py](tools/ntag21x_bench.py) alongside it for the shared serial and file helpers. Run each command individually from the repository root and stop on any error.
 
 ```powershell
 python -m pip install pyserial "ecdsa>=0.19.1"

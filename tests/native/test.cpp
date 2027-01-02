@@ -4,6 +4,7 @@
 #include "NfcLiteNtag424.h"
 #include "NfcLiteNtag21x.h"
 #include "NfcLiteUltralightEV1.h"
+#include "NfcLiteUltralightAES.h"
 #include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
@@ -74,15 +75,15 @@ struct Device : NfcLiteBus {
   int levels=1, halted=0, sector=-1;
   bool multi=false, keyB=false, typeV=false, dropResetEcho=false;
   U uid=1,firstUid=5;
-  U ntagSize=0,type2Product=4,type2Subtype=2,tearingFlag=0xBD;
+  U ntagSize=0,type2Product=4,type2Subtype=2,type2Major=1,tearingFlag=0xBD;
   V pages;
   bool cntNak=false, corruptCount=false;
   void type2(const V &tx) {
     auto &r=regs[0];
     assert(r[0x12]==128);
     switch (tx.at(0)) {
-      case 0x60: fifo={0,4,type2Product,type2Subtype,1,0,ntagSize,3}; break;
-      case 0x3C: fifo.assign(32,0xAB); break;
+      case 0x60: fifo={0,4,type2Product,type2Subtype,type2Major,0,ntagSize,3}; break;
+      case 0x3C: fifo.assign(type2Major==4?48:32,0xAB); break;
       case 0x4B:
         assert(type2Product==3 && tx.size()==21 && tx[1]==0x12 && tx[16]==0x34 &&
                tx[17]==0x56 && tx[20]==0x78 && r[0x13]==128);
@@ -110,7 +111,7 @@ struct Device : NfcLiteBus {
       case 0xA2: {
         assert(!r[0x13] && tx.size()==6);
         U p=tx.at(1);
-        const size_t reserved=(type2Product==3 && ntagSize==11)?4:5;
+        const size_t reserved=type2Major==4?20:(type2Product==3 && ntagSize==11)?4:5;
         assert(p>=4 && size_t(p)+reserved<pages.size()/4);
         ++writes;
         if (writes!=failedWrite) std::copy(tx.begin()+2,tx.end(),pages.begin()+4*p);
@@ -807,10 +808,12 @@ void ntag424Tests() {
 
 #include "ntag21x.inc"
 #include "ultralight_ev1.inc"
+#include "ultralight_aes.inc"
 
 int main() {
   ntag21xTests();
   ultralightEV1Tests();
+  ultralightAESTests();
   ntag424Tests();
   typeb_bench_test::test();
   typeBTests();
