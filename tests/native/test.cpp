@@ -2,6 +2,7 @@
 #include "NfcLiteDna.h"
 #include "NfcLiteDesfire.h"
 #include "NfcLiteNtag424.h"
+#include "NfcLiteNtag21x.h"
 #include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
@@ -72,6 +73,44 @@ struct Device : NfcLiteBus {
   int levels=1, halted=0, sector=-1;
   bool multi=false, keyB=false, typeV=false, dropResetEcho=false;
   U uid=1,firstUid=5;
+  U ntagSize=0;
+  V pages;
+  bool cntNak=false, corruptCount=false;
+  void type2(const V &tx) {
+    auto &r=regs[0];
+    assert(r[0x12]==128);
+    switch (tx.at(0)) {
+      case 0x60: fifo={0,4,4,2,1,0,ntagSize,3}; break;
+      case 0x3C: fifo.assign(32,0xAB); break;
+      case 0x39:
+        assert(tx[1]==2 && !r[0x13]);
+        if (cntNak) { r[12]=4; fifo={0}; }
+        else fifo={1,2,3,0xE3,U(corruptCount?0:0xFE)};
+        break;
+      case 0x1B:
+        assert(tx.size()==5);
+        fifo={0x12,0x34};
+        break;
+      case 0x30: case 0x3A: {
+        int start=tx.at(1), end=tx[0]==0x30?start+3:tx.at(2);
+        assert(start<=end && end-start<15 && size_t(4*(end+1))<=pages.size());
+        fifo.assign(pages.begin()+4*start,pages.begin()+4*(end+1));
+        break;
+      }
+      case 0xA2: {
+        assert(!r[0x13] && tx.size()==6);
+        U p=tx.at(1);
+        assert(p>=4 && size_t(p)+5<pages.size()/4);
+        ++writes;
+        if (writes!=failedWrite) std::copy(tx.begin()+2,tx.end(),pages.begin()+4*p);
+        if (writes==lostAck) { r[4]=1; return; }
+        r[12]=4;
+        fifo={U(writes==failedWrite?0:10)};
+        break;
+      }
+      default: assert(false);
+    }
+  }
   // Scripted on-air ISO-DEP exchanges after anticollision.
   std::vector<std::pair<V,V>> dep;
   std::vector<unsigned> depTicks;
@@ -195,6 +234,9 @@ struct Device : NfcLiteBus {
     if(fault==TIMEOUT) { r[4]=0; return; }
     if(fault==FIFO_OVER) { fifo.resize(65); return; }
     if(dna) { dnaCommand(tx); return; }
+    if(ntagSize && tx[0]!=0x52 && tx[0]!=0x26 && tx[0]!=0x93 && tx[0]!=0x95) {
+      type2(tx); return;
+    }
     if(r[0x12]==0x83) {
       assert(r[0x13]==0x83 && r[0x11]==0x3F && !r[0x15] && r[0x1E]==0x13);
       assert((r[0x26]&0x8F)==4 && regs[1][16]==0 && (r[0x14]&3)==3);
@@ -250,7 +292,7 @@ struct Device : NfcLiteBus {
       bool more=(tx[0]-0x93)/2+1<levels;
       if(tx[1]==0x70) {
         assert(tx.size()==7 && r[0x12]==128 && r[0x13]==128);
-        fifo={U(more?4:fault==BAD_SAK?0x20:8)};
+        fifo={U(more?4:ntagSize?0:fault==BAD_SAK?0x20:8)};
       } else {
         assert(!r[0x12] && !r[0x13]);
         if(multi && !halted && tx[1]==0x20) {
@@ -752,7 +794,10 @@ void ntag424Tests() {
   puts("PASS NTAG 424 DNA / ISO SELECT / Read_Sig / NDEF / SDM / UID and permission gates");
 }
 
+#include "ntag21x.inc"
+
 int main() {
+  ntag21xTests();
   ntag424Tests();
   typeb_bench_test::test();
   typeBTests();

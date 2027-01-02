@@ -28,6 +28,8 @@ For [NTAG 424 DNA](NTAG424.md), install `pyserial` and `cryptography` and run `p
 
 ## ESP32-S3 SuperMini
 
+For [NTAG21x](NTAG21X.md), use `examples/Ntag21xBench`. Install `pyserial` and `ecdsa>=0.19.1` for `python tests/test_ntag21x_bench.py`. The host suite simulates a partial update and a second interruption during recovery. The native tests exercise all three geometries, lock checks, NAKs, packet CRC, page boundaries and short and extended NDEF lengths. Only NTAG213 has been tested on hardware.
+
 Install Arduino CLI, the Arduino ESP32 core, Python 3 and pyserial. Adjust the CLI path, serial port and backup directory for your machine. **Uploading replaces the program on the ESP32.** Close the serial monitor before running the Python tools.
 
 ```powershell

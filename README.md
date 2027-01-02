@@ -1,6 +1,6 @@
 # ELECHOUSE NFC Lite
 
-Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md) and ISO 15693 tags. Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
+Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [NTAG213/215/216](NTAG21X.md), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md) and ISO 15693 tags. Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
 
 [Examples](#examples) · [API guide](#api-guide) · [S50 NDEF](#s50-ndef) · [ICODE DNA](ICODE_DNA.md) · [Build and test](TESTING.md)
 
@@ -23,7 +23,7 @@ The EVT3 board uses an 8-pin U2 connector (HCZZ0001-8, 1.25 mm pitch). For four-
 | 7 | TX / MISO / SCL | GPIO13, RX1 |
 | 8 | RST / NRSTPD | GPIO5, optional open-drain output |
 
-[DnaBench](examples/DnaBench/DnaBench.ino), [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino), [DesfireBench](examples/DesfireBench/DesfireBench.ino) and [TypeBBench](examples/TypeBBench/TypeBBench.ino) also configure IRQ (pin 1) and RST (pin 8) by default.
+[DnaBench](examples/DnaBench/DnaBench.ino), [Ntag21xBench](examples/Ntag21xBench/Ntag21xBench.ino), [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino), [DesfireBench](examples/DesfireBench/DesfireBench.ino) and [TypeBBench](examples/TypeBBench/TypeBBench.ino) also configure IRQ (pin 1) and RST (pin 8) by default.
 
 ### Read a Type A UID
 
@@ -55,6 +55,7 @@ void loop() {
 For automatic Type A and Type V detection, use `poll(Target&)` as in [ReadUID](examples/ReadUID/ReadUID.ino).
 For Type B, use [NfcLiteTypeB](TYPE_B.md) and the dedicated TypeBBench sketch.
 For NTAG 424 DNA, use [NfcLiteNtag424](NTAG424.md) with Type A and ISO-DEP.
+For NTAG213, NTAG215 and NTAG216, use [NfcLiteNtag21x](NTAG21X.md) with Type 2 pages.
 
 ## Interface selection and pull-ups
 
@@ -79,6 +80,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | [DnaBench](examples/DnaBench/DnaBench.ino) | Waits for commands. Supports backups, signatures, Type 5 NDEF, counters, EAS and optional AES provisioning. See the [DNA guide](ICODE_DNA.md). |
 | [DesfireBench](examples/DesfireBench/DesfireBench.ino) | Inspects DESFire cards, checksums public files and reads Type 4 NDEF metadata. The optional [host test](DESFIRE.md) uses a disposable application and can consume free memory even after deletion. |
 | [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino) | Reads NTAG 424 DNA metadata. The [host tool](NTAG424.md) verifies the NXP signature, backs up files and runs reversible NDEF and AES tests. |
+| [Ntag21xBench](examples/Ntag21xBench/Ntag21xBench.ino) | Identifies NTAG21x and reads the signature. The [host tool](NTAG21X.md) verifies the signature, compares READ with FAST_READ and runs reversible NTAG213 tests. |
 | [TypeBBench](examples/TypeBBench/TypeBBench.ino) | Reads ATQB or an ST SR UID. [SRT512 tests](TYPE_B.md) include full backups, gain scans and a reversible block 7 test on a blank card. |
 | [S50Bench](examples/S50Bench/S50Bench.ino) | Works with the [Python tool](tools/s50_bench.py) for diagnostics, backups, block 4 tests, NDEF, recovery and power tests. Waits for commands. |
 | [LPCDIRQ](examples/LPCDIRQ/LPCDIRQ.ino) | Requires IRQ. Calibrates with no tag present, waits for an interrupt or timeout, leaves low-power card detection and polls again. |
@@ -101,6 +103,7 @@ See [NfcLite.h](src/NfcLite.h), [NfcLiteNdef.h](src/NfcLiteNdef.h) and [NfcLiteD
 | Exchange raw frames | `transceive` exchanges one byte-aligned Type A frame of up to 64 bytes with optional hardware CRC. Authenticate again afterward. Raw frames bypass block write guards. PN532 host commands, SAM and card emulation are outside the scope of this library. |
 | Inspect DESFire | [NfcLiteDesfire](DESFIRE.md) supports ISO-DEP activation, chained responses, version and memory queries, applications, file settings, plain reads and Type 4 metadata. |
 | Use NTAG 424 DNA | [NfcLiteNtag424](NTAG424.md) supports static Type 4 NDEF, file and key metadata, Read_Sig, EV2First and AES Full access to the proprietary file on ESP32. |
+| Use NTAG21x | [NfcLiteNtag21x](NTAG21X.md) supports page I/O, Type 2 NDEF, counters, original signatures and password verification. Use `mifareultralight_ReadPage` and `mifareultralight_WritePage` on a selected NTAG213/215/216. |
 | Use NFC-V | Single-slot inventory, UID masks, AFI filtering, system information, verified writes, batched reads, security status, AFI/DSFID, Select, Stay Quiet and Reset to Ready. UIDs are stored with E0 first. Standard block commands use 8-bit addresses, 1–32 bytes per block and Option=0. |
 | Use ICODE DNA | Read or write user memory, counters, EAS, identity data and Type 5 NDEF. ESP32 supports tag and mutual authentication. Review the [provisioning and permanent lock warnings](ICODE_DNA.md) first. |
 | Manage power | `powerDown`, `wakeup`, `setIRQ`, `irqStatus`, `startLPCD(period, sensitivity)` and `stopLPCD`. The period is a register value. Calibration averages four ADC samples. Tune sensitivity with the antenna in its final environment. Only set a flag in the interrupt handler. |

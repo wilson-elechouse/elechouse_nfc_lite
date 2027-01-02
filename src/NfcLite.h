@@ -71,6 +71,9 @@ public:
   bool mifareclassic_WriteDataBlock(uint8_t block, const uint8_t data[16]);
   bool writeVerified(uint8_t block, const uint8_t data[16]);
   bool readSector(uint8_t sector, uint8_t data[48]); // three data blocks, no keys
+  // PN532-style page calls on a selected NTAG213/215/216.
+  bool mifareultralight_ReadPage(uint8_t page,uint8_t data[4]);
+  bool mifareultralight_WritePage(uint8_t page,const uint8_t data[4]);
   // Single ISO14443A frame; lengths exclude hardware CRC. No ISO-DEP chaining.
   bool transceive(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t capacity,
                   uint8_t &length, bool crc = true);
@@ -114,6 +117,7 @@ private:
   friend class NfcLiteNdef;
   friend class NfcLiteDna;
   friend class NfcLiteDesfire;
+  friend class NfcLiteNtag21x;
   friend class NfcLiteTypeB;
   uint32_t selectionId_ = 0;
   uint8_t tagError_ = 0;
@@ -122,7 +126,7 @@ private:
                 uint8_t expected = 0xFF, bool option = false);
   bool bulkV(const TagV *tag, uint8_t op, uint8_t first, uint16_t count,
              uint8_t stride, uint8_t *data, size_t capacity);
-  enum class Op : uint8_t { Wake, Anti, Select, Auth, Write, Read, Halt, V, Raw, Dep, B };
+  enum class Op : uint8_t { Wake, Anti, Select, Auth, Write, Read, Halt, V, Raw, Dep, B, Counter };
   enum class Stage : uint8_t {
     Idle, FieldWait, Configure, Push, Command, Trigger, Wait, AuthStatus,
     ErrorBits, Level, Bits, Pop, CollisionPos, Done

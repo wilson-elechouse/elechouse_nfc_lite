@@ -146,7 +146,7 @@ void NfcLite::advance() {
     case Stage::Configure: {
       const bool noCrc = f.op == Op::Anti || f.op == Op::Wake || f.op == Op::Raw;
       const uint8_t tx = f.op == Op::B ? 0x83 : typeV ? 0x82 : noCrc ? 0 : 0x80;
-      const uint8_t rx = (f.op == Op::Write || f.op == Op::Halt) ? 0 : tx;
+      const uint8_t rx = (f.op == Op::Write || f.op == Op::Halt || f.op == Op::Counter) ? 0 : tx;
       // Counts of 302 us. EEPROM programming requires a longer response window.
       const uint8_t ticks = f.op == Op::B ? 64 : typeV ? (f.data[1] == 0x01 ? 32 : 100)
                                  : f.op == Op::Dep ? uint8_t(f.depTicks) : (f.op == Op::Write ? 32 : 16);
@@ -246,6 +246,10 @@ bool NfcLite::run(Op op, const uint8_t *tx, uint8_t len, uint8_t expected, uint1
     return false;
   }
   if (op == Op::Auth) return true;
+  if (op == Op::Counter && frame_.bits==4 && frame_.count==1) {
+    tagError_=frame_.data[0]&15;
+    return fail(Error::Nack);
+  }
   if (frame_.bits != (op == Op::Write ? 4 : 0) ||
       (expected && frame_.count != expected)) {
     authSector_ = 0xFF;
