@@ -18,6 +18,14 @@ void Device::typeF(const V &tx) {
   fifo.insert(fifo.end(),id,id+8);
   if(wrongEcho) fifo[2]^=1;
   fifo.insert(fifo.end(),{0,0});
+  if(!fScript.empty()) {
+    const auto &step=fScript.front();
+    assert(tx==step.first);
+    if(step.second.empty()) { r[4]=1; fifo.clear(); }
+    else fifo=step.second;
+    fScript.erase(fScript.begin());
+    return;
+  }
   U blocks=tx[13];
   if(tx[1]==6) {
     assert(tx[11]==11 && blocks>0 && blocks<=3 && tx.size()==14u+2u*blocks);

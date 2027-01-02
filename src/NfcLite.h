@@ -121,6 +121,7 @@ private:
   friend class NfcLiteUltralightAES;
   friend class NfcLiteTypeB;
   friend class NfcLiteFelicaLiteS;
+  friend class NfcLiteFelicaMac;
   uint32_t selectionId_ = 0;
   uint8_t tagError_ = 0;
   bool inventoryV(TagV &tag, bool filter, uint8_t afi);

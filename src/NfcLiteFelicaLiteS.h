@@ -1,7 +1,7 @@
 #pragma once
 #include "NfcLite.h"
 
-// Sony FeliCa Lite-S (RC-S966). One card in the field, unprotected services.
+// Sony FeliCa Lite-S (RC-S966). See NfcLiteFelicaMac for authenticated I/O.
 class NfcLiteFelicaLiteS {
 public:
   using Block=uint8_t[16];
@@ -39,6 +39,8 @@ public:
   // used only for an NDEF update or recovery of an interrupted NDEF update.
   bool update(const Image &before,const uint8_t *user,size_t size,bool ndefUpdate);
 private:
+  friend class NfcLiteFelicaMac;
+  uint32_t challengeId_=0;
   using Error=NfcLite::Error;
   NfcLite &n_;
   Card card_={};

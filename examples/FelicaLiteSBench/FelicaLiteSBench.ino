@@ -1,5 +1,6 @@
 // ESP32-S3 SuperMini, SL2823 UART. USB 115200, reader 9600 baud.
 #include <NfcLiteFelicaLiteS.h>
+#include <NfcLiteFelicaMac.h>
 #include <mbedtls/sha256.h>
 
 struct Packet;
@@ -120,6 +121,26 @@ bool execute(const Packet &req) {
     Serial.printf("NDEF=%u\n",unsigned(length));
   } else if (req.action==2 && req.length==224) {
     if (!tag.update(image,req.value,req.length,true)) return false;
+  } else if ((req.action==3 || req.action==4) && req.length==32) {
+    // Diagnostic only. The USB protocol never accepts a card key.
+    if (!NfcLiteFelicaMac::selfTest()) return false;
+    Serial.println("MAC_VECTORS=1");
+    F::Block a,b;
+    memcpy(a,req.value,16);
+    memcpy(b,req.value+16,16);
+    NfcLiteFelicaMac mac(tag);
+    if (!mac.checkResponses(image,a,b) || mac.authenticated()) return false;
+    Serial.println("MAC_RESPONSES=1");
+    Serial.println("CK_VERIFIED=0");
+  } else if (req.action==5 && req.length==16) {
+    F::Block rc;
+    memcpy(rc,req.value,16);
+    uint8_t reply[48];
+    NfcLiteFelicaMac mac(tag);
+    if (!mac.requestProof(req.idm,rc,reply)) return false;
+    hexLine("PROOF=",reply,sizeof(reply));
+    // The host verifies this response. The reader has no card key.
+    Serial.println("CK_VERIFIED=0");
   } else return false;
   Serial.println("MATCH=1");
   return true;
@@ -127,6 +148,11 @@ bool execute(const Packet &req) {
 
 void loop() {
   int cmd=Serial.read();
+  if (cmd=='m') {
+    const bool ok=NfcLiteFelicaMac::selfTest();
+    Serial.printf("MAC_VECTORS=%d\nDONE=%d\n",ok,ok);
+    return;
+  }
   if (cmd<1 || !strchr("pibvztF",cmd)) { delay(2); return; }
   rgbLedWrite(48,0,0,0);
   Packet req={};
@@ -134,7 +160,8 @@ void loop() {
   if (ok && !probe()) { holdReset(); releaseReset(); ok=probe(); }
   if (ok && cmd!='p') {
     uint16_t system=cmd=='i' ? 0xFFFF : cmd=='t' ? 0x12FC : 0x88B4;
-    ok=reader.begin() && tag.poll(system,cmd=='z'?F::Rate::K424:F::Rate::K212);
+    const bool fast=cmd=='z' || (cmd=='F' && req.action==4);
+    ok=reader.begin() && tag.poll(system,fast?F::Rate::K424:F::Rate::K212);
     if (ok && (cmd=='i' || cmd=='t')) ok=inspect();
     else if (ok) {
       ok=capture(cmd=='b');
@@ -145,7 +172,8 @@ void loop() {
                             reader.errorName(),reader.lastRfError(),tag.status());
     if (!reader.inRelease()) ok=false;
     delay(15);
-    rgbLedWrite(48,0,ok?20:0,0);
+    // The ESP32 cannot signal success for host-side verification.
+    rgbLedWrite(48,0,(ok && !(cmd=='F' && req.action==5))?20:0,0);
   }
   Serial.printf("DONE=%d\n",ok);
 }

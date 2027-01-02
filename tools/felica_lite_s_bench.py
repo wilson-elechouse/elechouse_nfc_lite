@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Single-card FeliCa Lite-S tests. Restoring data also advances WCNT."""
 import argparse
+import hmac
 from pathlib import Path
 import secrets
 import sys
@@ -155,6 +156,77 @@ def send(port, before, action, value):
     require(fields.get("MATCH") == "1", "No write verification")
     if action == 1:
         require(fields.get("NDEF") == str(len(value)), "NDEF length mismatch")
+    return fields
+
+
+def mac_check(port, base, fast=False):
+    """Check challenge responses without a CK. This never verifies a card key."""
+    cmd = b"z" if fast else b"v"
+    require(read(port, cmd) == base, "Make a fresh backup before the challenge test")
+    challenges = secrets.token_bytes(32)
+    require(challenges[:16] != challenges[16:], "Repeated challenge")
+    try:
+        fields = send(port, base, 4 if fast else 3, challenges)
+        require(fields.get("MAC_VECTORS") == "1" and fields.get("MAC_RESPONSES") == "1"
+                and fields.get("CK_VERIFIED") == "0", "Missing challenge diagnostic")
+    finally:
+        require(read(port, cmd) == base, "Image or WCNT changed after field cycle")
+    print(f"PASS {424 if fast else 212} setting, MAC and MAC_A responses, 2 challenges, "
+          f"20 reads, 400 bytes unchanged, WCNT={count(base):06X}")
+    print("No card key supplied. Card authentication was not performed.")
+
+
+def load_ck(path):
+    raw = path.read_bytes()
+    if len(raw) == 16:
+        return raw
+    try:
+        key = bytes.fromhex(raw.decode("ascii").strip())
+    except ValueError:
+        raise RuntimeError("Expected a 16-byte CK or 32 hex digits") from None
+    require(len(key) == 16, "Invalid CK length")
+    return key
+
+
+def proof_verifier(ck):
+    # The CK never leaves the host. Input CK and RC use card byte order.
+    try:
+        from Crypto.Cipher import DES3
+    except ImportError:
+        raise RuntimeError("Install pycryptodome for host authentication") from None
+
+    def words(data):
+        return b"".join(data[i:i+8][::-1] for i in range(0, len(data), 8))
+
+    try:
+        key = DES3.adjust_key_parity(words(ck))
+    except ValueError:
+        raise RuntimeError("Host authentication requires a non-degenerate 16-byte CK") from None
+
+    def verify_proof(base, rc, proof):
+        require(len(rc) == 16 and len(proof) == 48 and proof[40:] == bytes(8),
+                "Invalid MAC_A proof layout")
+        sk = DES3.new(key, DES3.MODE_CBC, bytes(8)).encrypt(words(rc))
+        header = bytes.fromhex("82 00 87 00 91 00 ff ff")
+        cipher = DES3.new(sk, DES3.MODE_CBC, words(rc[:8]))
+        expected = cipher.encrypt(words(header + proof[:32]))[-8:][::-1]
+        require(hmac.compare_digest(expected, proof[32:40]), "MAC_A verification failed")
+        require(proof[:32] == base[256:272] + base[320:336], "Unexpected ID or CKV")
+
+    return verify_proof
+
+
+def authenticate(port, base, ck):
+    check = proof_verifier(ck)
+    require(read(port) == base, "Expected the trusted card snapshot")
+    rc = secrets.token_bytes(16)
+    try:
+        fields = send(port, base, 5, rc)
+        require(fields.get("CK_VERIFIED") == "0", "Unexpected verifier")
+        check(base, rc, bytes.fromhex(fields["PROOF"]))
+    finally:
+        require(read(port) == base, "Image or WCNT changed after field cycle")
+    print("PASS host MAC_A authentication of ID and CKV, 400 bytes unchanged")
 
 
 def restore(port, pending, base):
@@ -211,21 +283,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port")
     parser.add_argument("action", choices=["probe", "inspect", "type3", "backup", "verify",
-                                           "verify424", "test", "restore"])
+                                           "verify424", "test", "restore", "vectors", "mac", "mac424", "auth"])
+    parser.add_argument("--key-file", type=Path, help="Known local 16-byte CK for auth only")
     parser.add_argument("path", type=Path, nargs="?")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--accept-wcnt", action="store_true")
     args = parser.parse_args()
+    if (args.action == "auth") != (args.key_file is not None):
+        parser.error("Only auth requires and accepts --key-file")
     writing = args.action in ("test", "restore")
     if writing != args.write or writing != args.accept_wcnt:
         parser.error("Only test and restore require and accept --write --accept-wcnt")
-    if (args.action in ("probe", "inspect", "type3")) != (args.path is None):
-        parser.error("Provide a snapshot path for backup, verify, verify424, test or restore")
+    if (args.action in ("probe", "inspect", "type3", "vectors")) != (args.path is None):
+        parser.error("Only probe, inspect, type3 and vectors take no snapshot path")
     with serial.Serial(port=None, baudrate=115200, timeout=1, write_timeout=3) as port:
         port.dtr, port.rts, port.port = True, False, args.port
         port.open()
         if args.path is None:
-            cmd = {"probe": b"p", "inspect": b"i", "type3": b"t"}[args.action]
+            cmd = {"probe": b"p", "inspect": b"i", "type3": b"t", "vectors": b"m"}[args.action]
             for k, v in command(port, cmd).items():
                 print(f"{k}={v}")
         elif args.action == "backup":
@@ -236,6 +311,12 @@ def main():
             pending = args.path.with_name(args.path.name + ".pending")
             if args.action in ("verify", "verify424"):
                 verify(port, base, b"z" if args.action == "verify424" else b"v")
+            elif args.action in ("mac", "mac424"):
+                require(not pending.exists(), "Resolve the previous journal first")
+                mac_check(port, base, args.action == "mac424")
+            elif args.action == "auth":
+                require(not pending.exists(), "Resolve the previous journal first")
+                authenticate(port, base, load_ck(args.key_file))
             elif args.action == "test":
                 test(port, pending, base)
             else:

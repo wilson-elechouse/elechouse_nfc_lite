@@ -6,6 +6,7 @@
 #include "NfcLiteUltralightEV1.h"
 #include "NfcLiteUltralightAES.h"
 #include "NfcLiteFelicaLiteS.h"
+#include "NfcLiteFelicaMac.h"
 #include "NfcLiteTypeB.h"
 #include "NfcLiteI2C.h"
 #include "NfcLiteSPI.h"
@@ -69,6 +70,7 @@ struct Device : NfcLiteBus {
   U regs[3][64]={}, page=0, next=0;
   V fifo, vData={11,12,13,14};
   V fMemory;
+  std::vector<std::pair<V,V>> fScript;
   bool fWarning=false;
   void typeF(const V &tx);
   V srUid={1,2,3,4,5,0x31,2,0xD0}, srMemory=V(68,0xFF);
@@ -817,12 +819,18 @@ void ntag424Tests() {
 #include "ultralight_ev1.inc"
 #include "ultralight_aes.inc"
 #include "felica.inc"
+#ifdef _WIN32
+#include "felica_mac.inc"
+#endif
 
 int main() {
   ntag21xTests();
   ultralightEV1Tests();
   ultralightAESTests();
   felicaTests();
+#ifdef _WIN32
+  felicaMacTests();
+#endif
   ntag424Tests();
   typeb_bench_test::test();
   typeBTests();

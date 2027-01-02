@@ -28,6 +28,8 @@ For [NTAG 424 DNA](NTAG424.md), install `pyserial` and `cryptography` and run `p
 
 ## ESP32-S3 SuperMini
 
+For [FeliCa Lite-S MAC_A](FELICA_MAC.md), use the same FelicaLiteSBench firmware. Install `pycryptodome` along with the basic Lite-S dependencies. Run `python tests/test_felica_mac.py` for simulated USB and host verification. The Windows native suite uses CNG and a scripted card to exercise mutual authentication and authenticated data access. On ESP32-S3, `python tools/felica_lite_s_bench.py COM8 vectors` runs known-answer tests entirely in RAM. The `mac` and `mac424` commands check live responses without verifying the secret key. Use `auth` only with the known key.
+
 For [FeliCa Lite-S](FELICA_LITE_S.md), use `examples/FelicaLiteSBench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_felica_lite_s_bench.py`. The native suite exercises NFC-F framing, card selection, permissions, lost acknowledgments, NDEF recovery and switching back to Type A. The Python suite simulates interruption after every forward and recovery block write. On a real tag, every write to a user block, including restoration, can permanently advance WCNT. See the [hardware results](FELICA_LITE_S.md#hardware-results) before running the write tests.
 
 For [Ultralight AES](ULTRALIGHT_AES.md), use `examples/UltralightAESBench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_ultralight_aes_bench.py`. Host tests cover the NXP example, both version subtypes, the configuration checks, interrupted writes and recovery. The ESP32 example reports `AN13452=1` when the authentication and CMAC test vectors pass. The MF0AES20 UART test used the existing plain messaging configuration.
