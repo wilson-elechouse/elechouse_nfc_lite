@@ -1,4 +1,4 @@
-// ESP32-S3 SuperMini, SL2823 UART. USB 115200, reader 9600 baud.
+// ELECHOUSE NFC Lite with ESP32-S3 SuperMini. USB 115200 baud, module UART 9600 baud.
 #include <NfcLiteDesfire.h>
 #include <esp_random.h>
 #include <esp_rom_crc.h>

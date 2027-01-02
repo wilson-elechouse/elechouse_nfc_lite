@@ -26,7 +26,7 @@ private:
   Stream &port_;
   uint16_t timeout_;
   bool send(uint8_t address, const uint8_t *value, uint8_t &reply) {
-    // SL2823 starts replying before the second TX byte finishes. Never flush RX.
+    // The module starts replying before the second TX byte finishes. Never flush RX.
     for (uint8_t n = 0; n < 64 && port_.available(); ++n) port_.read();
     if (port_.available() || port_.write(address) != 1) return false;
     if (value && port_.write(*value) != 1) return false;

@@ -1,4 +1,4 @@
-# DESFire over SL2823
+# DESFire with ELECHOUSE NFC Lite
 
 [DesfireBench](examples/DesfireBench/DesfireBench.ino) uses the [ESP32-S3 UART wiring](README.md#quick-start-over-uart). The reader runs at 9600 baud. USB serial runs at 115200 baud. The sketch drives RST on GPIO5 as an open-drain output at startup. GPIO4 is an input. The sketch polls the reader registers and does not require an IRQ edge. Set either optional pin to `-1` if disconnected.
 
@@ -59,7 +59,7 @@ If `CLEANUP_REQUIRED=1` appears, **keep the board powered**. With the same card 
 
 ## Hardware coverage
 
-An ESP32-S3 SuperMini running Arduino ESP32 3.3.8 and an SL2823 over UART read a DESFire EV1 8K. Ten consecutive inspections passed. Full reads of both public files (15 and 7,680 bytes) matched their earlier CRC32 values. The reader also reported Type 4 file E104 and a valid NLEN.
+The ELECHOUSE NFC Lite module read a DESFire EV1 8K over UART with an ESP32-S3 SuperMini running Arduino ESP32 3.3.8. Ten consecutive inspections passed. Full reads of both public files (15 and 7,680 bytes) matched their earlier CRC32 values. The reader also reported Type 4 file E104 and a valid NLEN.
 
 An early bench build created an application with 64 bytes free. The card reported zero bytes free afterward and rejected creation of a four-byte file with `910E`. Unauthenticated PICC-level deletion returned `91AE`. Mutual authentication to the newly created application followed by deletion returned `9100`. The original application list, file settings, checksums, PICC settings and master key version matched. The free memory reading remained zero across RF resets. This observation motivated the capacity check and authenticated cleanup in the current bench.
 

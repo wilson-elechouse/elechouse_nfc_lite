@@ -1,4 +1,4 @@
-# Building and testing NFC Lite
+# Building and testing ELECHOUSE NFC Lite
 
 Run commands from the repository root. See the [wiring table](README.md#quick-start-over-uart) before connecting the reader. For ISO 15693, choose the [ICODE SLIX guide](ICODE_SLIX.md) or the [ICODE DNA guide](ICODE_DNA.md) for your tag.
 
@@ -85,7 +85,7 @@ Change `$sketch` to `examples/VerifyLoop` and compile and upload again. It start
 | Environment | Checks performed |
 | --- | --- |
 | ESP32 Arduino core 3.3.8, 4 MB flash, 2 MB PSRAM | Compiled ReadUID, S50Bench, VerifyLoop and LPCDIRQ |
-| Four-wire UART, SL2823 version 0x82, one S50 | FIFO, reset, field control, gain, four-byte UID, ATQA 04 00, SAK 08, cooperative selection, REQA after HLTA, single-card enumeration, Type A first polling, raw reads, Key A and sector reads |
+| ELECHOUSE NFC Lite over four-wire UART, one S50 | FIFO, reset, field control, gain, four-byte UID, ATQA 04 00, SAK 08, cooperative selection, REQA after HLTA, single-card enumeration, Type A first polling, raw reads, Key A and sector reads |
 | Same S50 | Eight rounds of distinct random writes, comparisons and restores. Read-only mode after stopping. MAD1, Key B, empty records, Chinese text, URI, two-sector recovery and comparison against the original snapshot |
 | Four-wire power tests | Interrupt registers, polling after software power-down and wake-up, LPCD calibration and polling after timed exit |
 | Windows MSVC register model | UART echo and timeout, SPI command byte and CS, I²C address and error handling, 7- and 10-byte UID cascades, two-card collisions, fault injection, 4K sector boundaries, NFC-V and A/V switching, IRQ flags, calibration failures, NDEF capacity and permissions, rejected writes and lost acknowledgments at five format steps |

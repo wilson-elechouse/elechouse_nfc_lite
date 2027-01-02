@@ -78,7 +78,7 @@ For a known transport-configured test card, `python tools/ultralight_ev1_bench.p
 
 ## Hardware coverage
 
-An ESP32-S3 SuperMini running Arduino ESP32 3.3.8 with an SL2823 (version 0x82) tested one MF0UL11 over UART. Python and OpenSSL both verified its UID signature. VCSL returned the same type as CFG1. All counters read zero with normal tearing flags. A single transport password, PACK and authenticated page-read check passed.
+The test used one MF0UL11 and an ELECHOUSE NFC Lite module connected over UART to an ESP32-S3 SuperMini running Arduino ESP32 3.3.8. Python and OpenSSL both verified its UID signature. VCSL returned the same type as CFG1. All counters read zero with normal tearing flags. A single transport password, PACK and authenticated page-read check passed.
 
 The last page, text, URI and 46-byte NDEF rounds passed twice. A separate run closed the host after a verified page 15 write and restored the original with a new process using the journal. The ESP32 rejected a 47-byte message. READ and FAST_READ agreed on every visible page. The original URI and the complete 124-byte snapshot matched after restoration.
 

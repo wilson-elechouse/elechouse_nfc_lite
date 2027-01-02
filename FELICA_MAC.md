@@ -71,7 +71,7 @@ Call `reader.begin()` first. The example uses internal authentication only. Keep
 | --- | --- |
 | `authenticate(idm, id, ck, fresh)` | Checks IDm, writes RC, derives a session key and verifies the MAC_A over the ID and CKV block list and their contents. Compares the trusted ID block. |
 | `authenticateReader()` | Verifies MC, STATE, ID and WCNT. Requires prior internal authentication and MC byte 12 equal to 1. Writes STATE with MAC_A and checks STATE and the incremented WCNT. |
-| `readVerified(block, out)`, `readVerified(first, second, a, b)` | Returns data only after MAC_A verification. The SL2823 FIFO holds up to two data blocks plus one authenticator in the same response. |
+| `readVerified(block, out)`, `readVerified(first, second, a, b)` | Returns data only after MAC_A verification. The module's FIFO holds up to two data blocks plus one authenticator in the same response. |
 | `writeVerified(block, data)` | Restricts the target to S_PAD0–13. Checks permissions, CRC, prior content and WCNT. Sends the data and MAC_A together, then authenticates the readback and checks WCNT. Skips equal data. |
 | `authenticated()`, `mutual()`, `release()` | Inspect the current session or clear it and release the field. A MAC error, lost reply, new selection or replacement challenge invalidates the session. |
 | `requestProof(idm, rc, reply)` | Returns an unverified ID, CKV and MAC_A for an external verifier. The caller must verify it using a fresh challenge and trusted credentials. |
@@ -85,6 +85,6 @@ The default ESP32 backend uses mbedTLS DES when enabled. The tested stock Arduin
 | Environment | Result |
 | --- | --- |
 | ESP32-S3 | Three Sony table 6-12 MAC_A read vectors plus synthetic legacy MAC, MAC_A read and MAC_A write vectors passed in RAM. |
-| Real Lite-S over SL2823 UART | Both NFC-F rate settings passed. The ID, CKV and MAC_A reply was also checked through the external verifier transport. All 400 captured bytes including WCNT matched after RF power cycling. No original CK was available. Card authentication, reader authentication and authenticated writes were therefore not established on this card. |
+| Lite-S card with ELECHOUSE NFC Lite over UART | Both NFC-F rate settings passed. The ID, CKV and MAC_A reply was also checked through the external verifier transport. All 400 captured bytes including WCNT matched after RF power cycling. No original CK was available. Card authentication, reader authentication and authenticated writes were therefore not established on this card. |
 | Windows CNG and scripted card | Internal and mutual authentication, authenticated reads and writes, incorrect key, altered data, lost write acknowledgment and stale session handling passed. |
 | Python and synthetic replies | Host verification accepted the known fixture and rejected changed challenges, keys, identity data, MACs and malformed replies. |

@@ -69,7 +69,7 @@ All writes require the expected 7-byte UID. The bench requires a fixed UID, stan
 
 ## Validation
 
-ESP32-S3 SuperMini, Arduino ESP32 3.3.8, SL2823 0x82 over UART and one NTAG 424 DNA with static NDEF and transport Key 3. Both plain read methods returned identical data. Signature verification, EV2First, encrypted read and write, three NDEF rounds and one encrypted round passed. A second independent backup matched the initial backup byte for byte. Only the ESP32-S3 UART setup was tested with this tag.
+The test used an ELECHOUSE NFC Lite module connected over UART to an ESP32-S3 SuperMini running Arduino ESP32 3.3.8. The NTAG 424 DNA had static NDEF and transport Key 3. Both plain read methods returned identical data. Signature verification, EV2First, encrypted read and write, three NDEF rounds and one encrypted round passed. A second independent backup matched the initial backup byte for byte. Only the ESP32-S3 UART setup was tested with this tag.
 
 | Snapshot content | Bytes |
 | --- | ---: |

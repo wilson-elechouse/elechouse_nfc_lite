@@ -1,6 +1,6 @@
 # Type B and ST SRT512
 
-[TypeBBench](examples/TypeBBench/TypeBBench.ino) runs on the ESP32-S3 SuperMini with an SL2823 at 9600 baud. The USB port runs at 115200 baud. The example waits for a command. Powering the board or opening the port does not start a write.
+[TypeBBench](examples/TypeBBench/TypeBBench.ino) runs on an ESP32-S3 SuperMini connected to the ELECHOUSE NFC Lite module over UART at 9600 baud. The USB port runs at 115200 baud. The example waits for a command. Powering the board or opening the port does not start a write.
 
 ## Wiring and read-only checks
 
@@ -10,7 +10,7 @@ Follow [the ESP32-S3 build instructions](TESTING.md#esp32-s3-supermini) using `e
 
 | Character | Action |
 | --- | --- |
-| `p` | Probe SL2823 register communication without accessing a card. |
+| `p` | Check the module's UART connection without accessing a card. |
 | `i` | Look for a Type B card. Print the ATQB and PUPI or an ST SR Chip_ID and UID. For the supported SRT512, also read all blocks and report the lock mask and blank status. |
 | `b` | Read an SRT512 image including both counters and the system block. Keep this output private. |
 | `s` | Scan receive gain settings 0 through 7 using full SRT512 reads. Check the individual results. The scan passes if at least one setting works and restores the default setting afterward. |
@@ -66,7 +66,7 @@ Recovery accepts an already restored card or a change confined to block 7 matchi
 
 ## Hardware coverage in 0.5.0
 
-The ESP32-S3 SuperMini and SL2823 (version 0x82) used UART with one SRT512. Standard REQB and WUPB received no reply. ST Initiate, Select and Get_UID returned a stable eight-byte UID even when the temporary Chip_ID changed.
+The test used one SRT512 and an ELECHOUSE NFC Lite module connected to an ESP32-S3 SuperMini over UART. Standard REQB and WUPB received no reply. ST Initiate, Select and Get_UID returned a stable eight-byte UID even when the temporary Chip_ID changed.
 
 On this setup, gain 5 produced intermittent CRC errors. In four gain sweeps, gain 4 completed every full read without retries. With that default, ten consecutive full reads matched the backup without retries. Three random write/read rounds on block 7 passed. Each restored the original bytes and passed a full comparison after an RF field cycle. A second backup and an independent verification matched the original UID and all 68 memory bytes. No counter or system write was issued.
 

@@ -32,7 +32,7 @@ bool NfcLite::startLPCD(uint8_t period, uint8_t sensitivity) {
   if (!readRegister(0x4E,value)) return false;
   if (!(value & 0x80)) return fail(Error::Calibration);
 
-  // Use the same fixed AGC setting as the SL2823 reference board.
+  // Use the fixed AGC setting for NFC Lite low-power card detection.
   if (!wr(3,0xE0) || !wr(4,0x7F) || !wr(5,0x7F) || !wr(0x15,0) ||
       !wr(0x28,0x3F) || !wr(0x29,0x3F) || !writeRegister(0x61,0x10) ||
       !writeRegister(0x5F,0x84) || !setRFField(true)) return false;

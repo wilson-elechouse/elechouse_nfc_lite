@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-card USB bench for SL2823 and ST SRT512. Requires pyserial."""
+"""USB bench for the ELECHOUSE NFC Lite module and one ST SRT512 card. Requires pyserial."""
 import argparse
 import os
 from pathlib import Path

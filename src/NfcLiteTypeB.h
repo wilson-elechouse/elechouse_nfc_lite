@@ -1,7 +1,7 @@
 #pragma once
 #include "NfcLite.h"
 
-// SL2823 at 106 kbit/s. Put only one card in the field.
+// NFC Lite in Type B mode at 106 kbit/s. Put only one card in the field.
 // Standard REQB/WUPB and ST SR selection use different on-air commands.
 class NfcLiteTypeB {
 public:

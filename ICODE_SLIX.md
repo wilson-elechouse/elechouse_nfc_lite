@@ -1,6 +1,6 @@
 # ICODE SLIX
 
-Use [NfcLiteSlix](src/NfcLiteSlix.h) with the SL2S2002 and SL2S2102. The SL2823 uses ISO 15693 (NFC-V) over the same host connection as other tags. This profile handles 28 user blocks of four bytes each. User addresses run from 0 to 27.
+Use [NfcLiteSlix](src/NfcLiteSlix.h) with the SL2S2002 and SL2S2102. The ELECHOUSE NFC Lite module reads these ISO 15693 (NFC-V) tags over the same host connection as other tags. This profile handles 28 user blocks of four bytes each. User addresses run from 0 to 27.
 
 ## Identify and read a tag
 
@@ -25,7 +25,7 @@ bool readSlix(NfcLite &reader, NfcLiteSlix::Image &image) {
 | Method | Operation |
 | --- | --- |
 | `snapshot(image, compareSingles)` | Read system information, block security status, all user blocks and two EAS observations. Optionally compare all 28 individual reads. |
-| `read(first, count, data, capacity)` | Read addressed blocks in batches bounded by the SL2823 FIFO. |
+| `read(first, count, data, capacity)` | Read addressed blocks in batches that fit the module's FIFO. |
 | `inventoryRead(first, count, data, capacity)` | Use the NXP Inventory Read command, request the UID and compare it for every batch. Use one tag. |
 | `write(block, data)`, `writeBlocks(first, count, data, size, completed)` | Check geometry, range and locks before writing. Read each block back. A lost reply can leave the current block changed. Inspect it before any further write. |
 | `writeAFI(value)`, `writeDSFID(value)` | Update the selected metadata byte and verify it using system information. |
@@ -80,7 +80,7 @@ python tools/slix_bench.py COM8 verify $save
 
 ## Hardware validation
 
-One ICODE SLIX with IC reference `01` and 28 unlocked user blocks was tested on the ESP32-S3 SuperMini, Arduino ESP32 3.3.8 and SL2823 version `82` over UART.
+One ICODE SLIX with IC reference `01` and 28 unlocked user blocks was tested with the ELECHOUSE NFC Lite module connected over UART to an ESP32-S3 SuperMini running Arduino ESP32 3.3.8.
 
 | Test | Result |
 | --- | --- |

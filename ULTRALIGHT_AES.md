@@ -88,7 +88,7 @@ bool readAESPage(NfcLite &reader, uint8_t (&page)[4]) {
 
 ## Validation
 
-One MF0AES20 passed UART tests on an ESP32-S3 SuperMini with Arduino ESP32 3.3.8 and SL2823 version 0x82. The 48-byte signature verified with Python and OpenSSL. VCSL agreed with the configured type. Transport AES authentication and the complete authenticated user read passed in plain mode.
+The ELECHOUSE NFC Lite module passed UART tests with one MF0AES20 and an ESP32-S3 SuperMini running Arduino ESP32 3.3.8. The 48-byte signature verified with Python and OpenSSL. VCSL agreed with the configured type. Transport AES authentication and the complete authenticated user read passed in plain mode.
 
 Page 39, text, URI and a 142-byte NDEF message passed readback, reselection and restoration. The firmware rejected a 143-byte message. A separate run exited the client after a verified page write and restored it in a new process. All four independent snapshots matched, including the original URI and the three counter values.
 

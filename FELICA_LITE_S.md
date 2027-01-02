@@ -1,4 +1,4 @@
-# FeliCa Lite-S on SL2823
+# FeliCa Lite-S with ELECHOUSE NFC Lite
 
 Use [NfcLiteFelicaLiteS](src/NfcLiteFelicaLiteS.h) for a single RC-S966 family card with PMm byte 1 equal to `0xF1`. The driver supports NFC-F polling, unprotected reads and writes, and existing NFC Forum Type 3 NDEF layouts. Identification by IDm and PMm does not authenticate the card.
 
@@ -36,7 +36,7 @@ The automatic `NfcLite::poll(Target&)` checks Type A and V. Select NFC-F explici
 | --- | --- |
 | `poll(system, rate, gain)` | Defaults to system `0x88B4`, `Rate::K212`, gain 5. Also accepts `0xFFFF` for wildcard polling, `0x12FC` for Type 3, `Rate::K424` and gain 0–7. One time slot. |
 | `card()`, `performance(value)` | Return the selected IDm, PMm and system code, then query communication performance with polling request code 2. |
-| `readBlock(block, data)`, `readBlocks(list, count, data, capacity)` | Read Without Encryption with service `0x000B`. Each frame requests at most three 16-byte blocks to fit the SL2823 FIFO. Block numbers may be nonconsecutive. |
+| `readBlock(block, data)`, `readBlocks(list, count, data, capacity)` | Read Without Encryption with service `0x000B`. Each frame requests at most three 16-byte blocks to fit the module's FIFO. Block numbers may be nonconsecutive. |
 | `snapshot(image, single)` | Read 24 blocks individually if `single` is true or in groups by default. Compare device ID and system code with selection data. |
 | `writeVerified(idm, block, data)` | Write Without Encryption with service `0x0009`. Checks the selected IDm, current memory configuration and startup CRC. Writes one changed user block and reads it back. Raw writes to blocks 0–13 can overwrite NDEF. |
 | `readNdef(buffer, capacity, length)` | Check the Type 3 attribute checksum, version, flags and length. Return the encoded NDEF bytes. |
@@ -84,7 +84,7 @@ python tools/felica_lite_s_bench.py COM8 verify $save
 
 ## Hardware results
 
-An ESP32-S3 SuperMini running Arduino ESP32 3.3.8 and an SL2823 reporting version `0x82` passed the following checks over UART with one Lite-S card.
+The ELECHOUSE NFC Lite module passed the following UART checks with one Lite-S card and an ESP32-S3 SuperMini running Arduino ESP32 3.3.8.
 
 | Check | Result |
 | --- | --- |

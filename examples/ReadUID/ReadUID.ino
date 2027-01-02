@@ -1,4 +1,4 @@
-// Read-only. The pin defaults below are for the ESP32-S3 SuperMini.
+// ELECHOUSE NFC Lite UID reader. Read-only, with ESP32-S3 SuperMini pin defaults.
 #include <NfcLite.h>
 #include <NfcLiteSPI.h>
 #include <NfcLiteI2C.h>
@@ -18,7 +18,7 @@ void setup() {
     Serial.println(reader.errorName());
     while (true) delay(1000);
   }
-  Serial.print("SL2823 version 0x");
+  Serial.print("ELECHOUSE NFC Lite ready, reader version 0x");
   Serial.println(reader.getChipVersion(), HEX);
 }
 

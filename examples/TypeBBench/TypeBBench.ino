@@ -1,4 +1,4 @@
-// ESP32-S3 SuperMini and SL2823. U2 pin 4 RX, 7 TX, 8 RST, 1 IRQ.
+// ELECHOUSE NFC Lite with ESP32-S3 SuperMini. U2 pin 4 RX, 7 TX, 8 RST, 1 IRQ.
 // USB 115200. No card access until a command arrives.
 #include <NfcLiteTypeB.h>
 #include <string.h>

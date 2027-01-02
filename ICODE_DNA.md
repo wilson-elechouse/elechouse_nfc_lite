@@ -1,6 +1,6 @@
 # ICODE DNA (SL2S6002) and ISO 15693
 
-[DnaBench](examples/DnaBench/DnaBench.ino) is a command-driven test sketch for the ESP32-S3 SuperMini and SL2823 in UART mode. Use one tag at a time. The sketch waits for a command on startup.
+[DnaBench](examples/DnaBench/DnaBench.ino) is a command-driven test sketch for the ELECHOUSE NFC Lite module connected to an ESP32-S3 SuperMini over UART. Use one tag at a time. The sketch waits for a command on startup.
 
 ## Wiring and first check
 

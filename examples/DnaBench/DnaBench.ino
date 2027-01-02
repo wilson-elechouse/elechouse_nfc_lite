@@ -1,4 +1,4 @@
-// ESP32-S3, SL2823 UART. Send 'i' for read-only inspection.
+// ELECHOUSE NFC Lite over UART with ESP32-S3. Send 'i' for read-only inspection.
 // Other commands use the binary USB protocol in tools/dna_bench.py.
 #include <NfcLiteDna.h>
 #include <mbedtls/platform_util.h>

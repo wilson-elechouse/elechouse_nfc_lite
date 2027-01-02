@@ -12,7 +12,7 @@ Page addresses in this guide are decimal. The Type 2 area includes TLV headers a
 
 ## Inspect before reading pages
 
-Follow the [UART wiring guide](README.md#quick-start-over-uart) and [Arduino build instructions](TESTING.md#esp32-s3-supermini) with `examples/Ntag21xBench`. Use one tag in the field. USB runs at 115200 baud, the SL2823 at 9600 baud. A successful card operation lights GPIO48 green. A failure leaves it off.
+Follow the [UART wiring guide](README.md#quick-start-over-uart) and [Arduino build instructions](TESTING.md#esp32-s3-supermini) with `examples/Ntag21xBench`. Use one tag in the field. Use 115200 baud for USB and 9600 baud for the ELECHOUSE NFC Lite module. A successful card operation lights GPIO48 green. A failure leaves it off.
 
 | Serial command | Operation |
 | --- | --- |
@@ -118,7 +118,7 @@ bool readFirstUserPage(NfcLite &reader, uint8_t (&data)[4]) {
 
 ## Validation and sources
 
-The ESP32-S3 SuperMini with Arduino ESP32 3.3.8 and SL2823 0x82 passed the four UART write rounds on one NTAG213. The original NDEF message had trailing data without a terminator. Independent 212-byte captures before and after matched, including those trailing bytes. The signature and transport password checks passed. The counter was disabled and returned a four-bit NAK. Numeric counter replies, locked pages, active protection and interrupted writes were covered by software tests.
+The ELECHOUSE NFC Lite module passed all four UART write rounds on one NTAG213 with an ESP32-S3 SuperMini running Arduino ESP32 3.3.8. The original NDEF message had trailing data without a terminator. Independent 212-byte captures before and after matched, including those trailing bytes. The signature and transport password checks passed. The counter was disabled and returned a four-bit NAK. Numeric counter replies, locked pages, active protection and interrupted writes were covered by software tests.
 
 One tag reported the NTAG215 version and layout. **NXP originality verification failed** with the configured NTAG21x public key in both Python and OpenSSL. Both verifiers accepted the NTAG213 reference card. The NTAG215 sample passed all six public memory rounds on the same UART setup. READ and FAST_READ agreed on all 133 unmasked pages. Independent 572-byte snapshots matched after restoration, including the existing URI. No password authentication or provisioning was attempted on this sample.
 

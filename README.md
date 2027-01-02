@@ -1,8 +1,17 @@
 # ELECHOUSE NFC Lite
 
-Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), [Ultralight AES](ULTRALIGHT_AES.md), [NTAG213/215/216](NTAG21X.md), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md), [FeliCa Lite-S](FELICA_LITE_S.md) and ISO 15693 tags including [ICODE SLIX](ICODE_SLIX.md). Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
+Use the **ELECHOUSE NFC Lite module** with Arduino over **UART, SPI or I²C**. Start by reading a card's UID, then use the examples for your card to read and write data, manage NDEF records or authenticate with a known key.
 
-[Examples](#examples) · [API guide](#api-guide) · [S50 NDEF](#s50-ndef) · [ICODE DNA](ICODE_DNA.md) · [Build and test](TESTING.md)
+[UART quick start](#quick-start-over-uart) · [SPI and I²C setup](#interface-selection-and-pull-ups) · [Examples](#examples) · [API guide](#api-guide) · [Build and test](TESTING.md)
+
+## Find your card
+
+| NFC interface | Cards and guides |
+| --- | --- |
+| NFC-A (ISO 14443A) | [MIFARE Classic 1K (S50)](#s50-ndef), [Ultralight EV1](ULTRALIGHT_EV1.md), [Ultralight AES](ULTRALIGHT_AES.md), [NTAG213/215/216](NTAG21X.md), [NTAG 424 DNA](NTAG424.md), [DESFire](DESFIRE.md) |
+| NFC-B (ISO 14443B) | [Type B detection and ST SRT512](TYPE_B.md) |
+| NFC-F | [FeliCa Lite-S](FELICA_LITE_S.md) and [MAC authentication](FELICA_MAC.md) |
+| NFC-V (ISO 15693) | [ICODE SLIX](ICODE_SLIX.md) and [ICODE DNA](ICODE_DNA.md) |
 
 ## Quick start over UART
 
@@ -25,7 +34,7 @@ The EVT3 board uses an 8-pin U2 connector (HCZZ0001-8, 1.25 mm pitch). For four-
 | 7 | TX / MISO / SCL | GPIO13, RX1 |
 | 8 | RST / NRSTPD | GPIO5, optional open-drain output |
 
-[DnaBench](examples/DnaBench/DnaBench.ino), [UltralightEV1Bench](examples/UltralightEV1Bench/UltralightEV1Bench.ino), [UltralightAESBench](examples/UltralightAESBench/UltralightAESBench.ino), [Ntag21xBench](examples/Ntag21xBench/Ntag21xBench.ino), [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino), [DesfireBench](examples/DesfireBench/DesfireBench.ino) and [TypeBBench](examples/TypeBBench/TypeBBench.ino) also configure IRQ (pin 1) and RST (pin 8) by default.
+The [card-specific bench examples](#examples) for DESFire, Type B, FeliCa Lite-S, ICODE, NTAG and Ultralight also configure IRQ (pin 1) and RST (pin 8) by default.
 
 ### Read a Type A UID
 
@@ -72,7 +81,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | SPI | Open | Closed | Connect SCK, MOSI, MISO and active-low NSS. Call `SPI.begin(...)` followed by `NfcLiteSPI::begin()`. The default is mode 0 at 1 MHz. |
 | I²C | Closed | Open | Connect SDA and SCL. Call `Wire.begin(...)`. The default 7-bit address is `0x28` when ADR0 and ADR1 are left at their onboard pull-down levels. |
 
-**R14 pulls U2 pin 4 up to 3.3 V through 10 kΩ.** This line connects to SL2823 pin 24. R14 holds UART RX idle while the host resets, keeps SPI NSS inactive when undriven, and pulls up I²C SDA. J1 and J2 set the interface on separate pins.
+**R14 pulls U2 pin 4 up to 3.3 V through 10 kΩ.** R14 holds UART RX idle while the host resets, keeps SPI NSS inactive when undriven, and pulls up I²C SDA. J1 and J2 set the interface on separate pins.
 
 **I²C also needs an SCL pull-up.** R13 is unpopulated by default. Check the pull-ups on the host and other devices. A host with 4.7 kΩ pull-ups on both lines gives about 3.2 kΩ on SDA in parallel with R14 and 4.7 kΩ on SCL. Check rise time and low-level current for the actual bus. See [TI's I²C pull-up calculation](https://www.ti.com/lit/an/slva689/slva689.pdf).
 
@@ -98,7 +107,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 
 ## API guide
 
-See [NfcLite.h](src/NfcLite.h), [NfcLiteNdef.h](src/NfcLiteNdef.h) and [NfcLiteDna.h](src/NfcLiteDna.h). Keep the reader, transport and bus objects alive throughout use. Serialize calls to each instance.
+See [NfcLite.h](src/NfcLite.h), [NfcLiteNdef.h](src/NfcLiteNdef.h) and [NfcLiteDna.h](src/NfcLiteDna.h). Keep the reader, transport and bus objects alive throughout use. Serialize calls to each instance. Several methods use names familiar to users of the ELECHOUSE PN532 library.
 
 | Task | Methods and behavior |
 | --- | --- |
