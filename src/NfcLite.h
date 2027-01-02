@@ -21,6 +21,9 @@ public:
     bool isIcodeDna() const {
       return uid[0]==0xE0 && uid[1]==4 && uid[2]==1 && (uid[3]&0x18)==0x18;
     }
+    bool isIcodeSlix() const {
+      return uid[0]==0xE0 && uid[1]==4 && uid[2]==1 && (uid[3]&0x18)==0x10;
+    }
   };
   static const uint8_t ISO14443A = 0;
   explicit NfcLite(NfcLiteBus &bus) : bus_(bus) {}
@@ -116,6 +119,7 @@ public:
 private:
   friend class NfcLiteNdef;
   friend class NfcLiteDna;
+  friend class NfcLiteSlix;
   friend class NfcLiteDesfire;
   friend class NfcLiteType2;
   friend class NfcLiteUltralightAES;

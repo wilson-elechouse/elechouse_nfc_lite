@@ -1,5 +1,6 @@
 #include "NfcLite.h"
 #include "NfcLiteDna.h"
+#include "NfcLiteSlix.h"
 #include "NfcLiteDesfire.h"
 #include "NfcLiteNtag424.h"
 #include "NfcLiteNtag21x.h"
@@ -168,11 +169,12 @@ struct Device : NfcLiteBus {
     return true;
   }
   bool dna=false, badInfo=false, lockedBlock=false;
+  bool slix=false,eas=false;
   U afi=0,dsfid=0,limit=63,policy=0;
   V image=V(256);
   std::array<std::array<U,4>,48> config{};
   void dnaCommand(const V &tx) {
-    const V uidBytes={8,7,6,5,0x18,1,4,0xE0};
+    const V uidBytes={8,7,6,5,U(slix?0x10:0x18),1,4,0xE0};
     fifo={0};
     const U code=tx[1];
     if(code==1) {
@@ -200,7 +202,7 @@ struct Device : NfcLiteBus {
       case 0x2B:
         fifo.push_back(15);
         fifo.insert(fifo.end(),uidBytes.begin(),uidBytes.end());
-        fifo.insert(fifo.end(),{dsfid,afi,63,3,1});
+        fifo.insert(fifo.end(),{dsfid,afi,U(slix?27:63),3,1});
         if(badInfo) fifo.pop_back();
         break;
       case 0x25: case 0x26: break;
@@ -214,7 +216,7 @@ struct Device : NfcLiteBus {
         break;
       case 0x20: case 0x23: {
         int first=args.at(0), count=code==0x20?1:args.at(1)+1;
-        assert(first+count<=64 && count<=12);
+        assert(first+count<=(slix?28:64) && count<=12);
         if(config[12][1]==0xC1 && first<63 && first+count>limit) {
           fifo={1,15}; break;
         }
@@ -222,10 +224,20 @@ struct Device : NfcLiteBus {
         break;
       }
       case 0x21:
-        assert(args.size()==5 && args[0]<63);
+        assert(args.size()==5 && args[0]<(slix?28:63));
         ++writes;
         if(writes==failedWrite) { fifo={1,0x13}; break; }
         std::copy(args.begin()+1,args.end(),image.begin()+args[0]*4);
+        if (slix && writes==lostAck) { fifo.clear(); regs[0][4]=1; }
+        break;
+      case 0xB2: assert(slix && args.empty()); fifo={0,0x12,0x34}; break;
+      case 0xB3: assert(slix && args==V({16,0x13,0x36,0x11,0x30})); break;
+      case 0xA2: case 0xA3:
+        assert(slix && args.empty()); eas=code==0xA2; break;
+      case 0xA5:
+        assert(slix && args.empty());
+        if(eas) fifo.resize(33,0x5A);
+        else regs[0][4]=1;
         break;
       case 0xAB: fifo={0,limit,policy,0,0xFF,0x75,7,4}; break;
       case 0xBC: regs[0][4]=1; break;
@@ -251,7 +263,7 @@ struct Device : NfcLiteBus {
     r[4]=0x20; r[6]=0; r[12]=0;
     if(fault==TIMEOUT) { r[4]=0; return; }
     if(fault==FIFO_OVER) { fifo.resize(65); return; }
-    if(dna) { dnaCommand(tx); return; }
+    if(dna || slix) { dnaCommand(tx); return; }
     if(ntagSize && tx[0]!=0x52 && tx[0]!=0x26 && tx[0]!=0x93 && tx[0]!=0x95) {
       type2(tx); return;
     }
@@ -819,6 +831,7 @@ void ntag424Tests() {
 #include "ultralight_ev1.inc"
 #include "ultralight_aes.inc"
 #include "felica.inc"
+#include "slix.inc"
 #ifdef _WIN32
 #include "felica_mac.inc"
 #endif
@@ -828,6 +841,7 @@ int main() {
   ultralightEV1Tests();
   ultralightAESTests();
   felicaTests();
+  slixTests();
 #ifdef _WIN32
   felicaMacTests();
 #endif

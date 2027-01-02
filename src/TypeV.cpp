@@ -81,7 +81,7 @@ bool NfcLite::commandV(const TagV *tag, uint8_t op, const uint8_t *payload,
   if (bytes) memcpy(cmd+pos,payload,bytes);
   if (op==0x25 || op==0x26 || op==2 || op==0xBC) ++selectionId_;
   const bool received=exchangeV(cmd,pos+bytes);
-  if (op==0xC1 || op==0x35) {
+  if (op==0xC1 || op==0x35 || op==0xB3) {
     volatile uint8_t *sensitive=cmd;
     for (size_t i=0;i<sizeof(cmd);++i) sensitive[i]=0;
   }
@@ -127,6 +127,7 @@ bool NfcLite::iso15693_WriteSingleBlock(const TagV &tag, uint8_t block,
                                        const uint8_t *data, uint8_t length) {
   if (!data || !length || length>32) return fail(Error::Argument);
   if (tag.isIcodeDna() && (block>=63 || length!=4)) return fail(Error::Protected);
+  if (tag.isIcodeSlix() && (block>=28 || length!=4)) return fail(Error::Protected);
   uint8_t payload[33]={block};
   memcpy(payload+1,data,length);
   return commandV(&tag,0x21,payload,length+1,0);

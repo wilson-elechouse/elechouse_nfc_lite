@@ -1,6 +1,6 @@
 # Building and testing NFC Lite
 
-Run commands from the repository root. See the [wiring table](README.md#quick-start-over-uart) before connecting the reader. For ISO 15693 and ICODE DNA, use the [DNA bench guide](ICODE_DNA.md).
+Run commands from the repository root. See the [wiring table](README.md#quick-start-over-uart) before connecting the reader. For ISO 15693, choose the [ICODE SLIX guide](ICODE_SLIX.md) or the [ICODE DNA guide](ICODE_DNA.md) for your tag.
 
 ## Host tests
 
@@ -27,6 +27,8 @@ The native suite also runs the TypeBBench sketch with simulated USB, UART and EE
 For [NTAG 424 DNA](NTAG424.md), install `pyserial` and `cryptography` and run `python tests/test_ntag424_bench.py`. The host suite checks the NXP signature example, double backups, both write modes, interrupted replies, recovery and rejection of unrelated data. The native model covers ISO selection, file limits, permission checks, SDM refusal, short and multi-command NDEF updates. AES Full messaging was tested separately on ESP32-S3 hardware.
 
 ## ESP32-S3 SuperMini
+
+For [ICODE SLIX](ICODE_SLIX.md), upload `examples/SlixBench`. Install `pyserial` and `ecdsa>=0.19.1` and run `python tests/test_slix_bench.py` to test the host protocol, capacity checks and interrupted write recovery. The C++ suite models both CC lengths, password presentation, alarm states and lock handling. The optional hardware write suite temporarily changes user data, AFI, DSFID and EAS. Keep the backup and use a single test tag.
 
 For [FeliCa Lite-S MAC_A](FELICA_MAC.md), use the same FelicaLiteSBench firmware. Install `pycryptodome` along with the basic Lite-S dependencies. Run `python tests/test_felica_mac.py` for simulated USB and host verification. The Windows native suite uses CNG and a scripted card to exercise mutual authentication and authenticated data access. On ESP32-S3, `python tools/felica_lite_s_bench.py COM8 vectors` runs known-answer tests entirely in RAM. The `mac` and `mac424` commands check live responses without verifying the secret key. Use `auth` only with the known key.
 

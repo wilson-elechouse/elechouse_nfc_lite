@@ -1,6 +1,6 @@
 # ELECHOUSE NFC Lite
 
-Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), [Ultralight AES](ULTRALIGHT_AES.md), [NTAG213/215/216](NTAG21X.md), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md), [FeliCa Lite-S](FELICA_LITE_S.md) and ISO 15693 tags. Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
+Arduino library for the **ELECHOUSE NFC Lite** reader based on the SL2823. Read MIFARE Classic 1K (S50), [MIFARE Ultralight EV1](ULTRALIGHT_EV1.md), [Ultralight AES](ULTRALIGHT_AES.md), [NTAG213/215/216](NTAG21X.md), [DESFire](DESFIRE.md), [Type B and SRT512](TYPE_B.md), [FeliCa Lite-S](FELICA_LITE_S.md) and ISO 15693 tags including [ICODE SLIX](ICODE_SLIX.md). Work with NDEF records and use AES authentication with [NTAG 424 DNA](NTAG424.md) and [ICODE DNA](ICODE_DNA.md) on ESP32. Several methods use familiar ELECHOUSE PN532 names. The library drives SL2823 registers directly.
 
 [Examples](#examples) · [API guide](#api-guide) · [S50 NDEF](#s50-ndef) · [ICODE DNA](ICODE_DNA.md) · [Build and test](TESTING.md)
 
@@ -82,6 +82,7 @@ Remove power before changing the solder jumpers. Close at most one jumper. All t
 | --- | --- |
 | [ReadUID](examples/ReadUID/ReadUID.ino) | Runs the self-test and prints Type A or ISO 15693 identification data. Read-only. |
 | [VerifyLoop](examples/VerifyLoop/VerifyLoop.ino) | Starts read-only. Send `w` to bind to one UID and repeatedly save block 4, write random data, compare it and restore the block. Send `s` to stop. The LED turns green on success. A missing or different tag or a failed comparison stops writes and turns the LED off. |
+| [SlixBench](examples/SlixBench/SlixBench.ino) | The [SLIX guide](ICODE_SLIX.md) covers backup, inventory, block protection, Type 5 NDEF, AFI, DSFID and EAS verification with recovery. |
 | [DnaBench](examples/DnaBench/DnaBench.ino) | Waits for commands. Supports backups, signatures, Type 5 NDEF, counters, EAS and optional AES provisioning. See the [DNA guide](ICODE_DNA.md). |
 | [DesfireBench](examples/DesfireBench/DesfireBench.ino) | Inspects DESFire cards, checksums public files and reads Type 4 NDEF metadata. The optional [host test](DESFIRE.md) uses a disposable application and can consume free memory even after deletion. |
 | [Ntag424Bench](examples/Ntag424Bench/Ntag424Bench.ino) | Reads NTAG 424 DNA metadata. The [host tool](NTAG424.md) verifies the NXP signature, backs up files and runs reversible NDEF and AES tests. |
@@ -116,6 +117,7 @@ See [NfcLite.h](src/NfcLite.h), [NfcLiteNdef.h](src/NfcLiteNdef.h) and [NfcLiteD
 | Use Ultralight EV1 | [NfcLiteUltralightEV1](ULTRALIGHT_EV1.md) supports page I/O, NDEF, three counters, tearing flags, VCSL, signatures and password verification. PN532-style page methods also work on a selected EV1. |
 | Use NTAG21x | [NfcLiteNtag21x](NTAG21X.md) supports page I/O, Type 2 NDEF, counters, original signatures and password verification. Use `mifareultralight_ReadPage` and `mifareultralight_WritePage` on a selected NTAG213/215/216. |
 | Use NFC-V | Single-slot inventory, UID masks, AFI filtering, system information, verified writes, batched reads, security status, AFI/DSFID, Select, Stay Quiet and Reset to Ready. UIDs are stored with E0 first. Standard block commands use 8-bit addresses, 1–32 bytes per block and Option=0. |
+| Use ICODE SLIX | [NfcLiteSlix](ICODE_SLIX.md) checks the UID and 28-block layout, verifies user memory writes, reads and writes NDEF, and supports EAS, AFI, DSFID and known-password presentation. |
 | Use ICODE DNA | Read or write user memory, counters, EAS, identity data and Type 5 NDEF. ESP32 supports tag and mutual authentication. Review the [provisioning and permanent lock warnings](ICODE_DNA.md) first. |
 | Manage power | `powerDown`, `wakeup`, `setIRQ`, `irqStatus`, `startLPCD(period, sensitivity)` and `stopLPCD`. The period is a register value. Calibration averages four ADC samples. Tune sensitivity with the antenna in its final environment. Only set a flag in the interrupt handler. |
 
